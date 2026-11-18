@@ -17,14 +17,6 @@ struct transform_ss_update
     transform_trs trs;
 };
 
-struct material_ss_update
-{
-    rmaterial_handle hndl;
-    rdraw_dyn_state dstate;
-    rdraw_state_override_flags override_mask;
-    static_array<rmaterial_bp_technique, MAX_BP_COUNT> bp_techs;
-};
-
 struct viewport_ss_entry_pass
 {
     rid rbpp;
@@ -50,9 +42,6 @@ struct sim_snapshot
     f64 elapsed;
     f32 dt;
     void *imgui_data;
-
-    material_ss_update *mat_updates;
-    u32 mat_update_count;
 
     drawable_ss_update *draw_updates;
     u32 draw_update_count;

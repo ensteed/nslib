@@ -84,16 +84,16 @@ bool unregister_texture(renderer *rndr, texture *tex);
 u32 unregister_textures(renderer *rndr, texture_pool *tex_pool);
 u32 unregister_textures(renderer *rndr, texture *const textures[], u32 count);
 
-bool register_technique(renderer *rndr, technique *tech, shader_pool *sp, mem_arena *scratch);
-u32 register_techniques(renderer *rndr, technique_pool *tech_pool, shader_pool *sp, mem_arena *scratch);
-u32 register_techniques(renderer *rndr, technique *const techs[], u32 count, shader_pool *sp, mem_arena *scratch);
+bool register_technique(renderer *rndr, technique *tech, const shader_pool &sp, mem_arena *scratch);
+u32 register_techniques(renderer *rndr, technique_pool *tech_pool, const shader_pool &sp, mem_arena *scratch);
+u32 register_techniques(renderer *rndr, technique *const techs[], u32 count, const shader_pool &sp, mem_arena *scratch);
 bool unregister_technique(renderer *rndr, technique *tech);
 u32 unregister_techniques(renderer *rndr, technique_pool *tech_pool);
 u32 unregister_techniques(renderer *rndr, technique *const techs[], u32 count);
 
-bool register_material(renderer *rndr, material *mat);
-u32 register_materials(renderer *rndr, material_pool *mat_pool);
-u32 register_materials(renderer *rndr, material *const mats[], u32 count);
+bool register_material(renderer *rndr, material *mat, const technique_pool &tpool, mem_arena *scratch);
+u32 register_materials(renderer *rndr, material_pool *mat_pool, const technique_pool &tpool, mem_arena *scratch);
+u32 register_materials(renderer *rndr, material *const mats[], u32 count, const technique_pool &tpool, mem_arena *scratch);
 bool unregister_material(renderer *rndr, material *mat);
 u32 unregister_materials(renderer *rndr, material_pool *mat_pool);
 u32 unregister_materials(renderer *rndr, material *const mats[], u32 count);

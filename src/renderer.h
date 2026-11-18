@@ -103,12 +103,6 @@ struct rattachment_blend_info
     rcolor_component_flags write_mask;
 };
 
-struct rmaterial_bp_technique
-{
-    rblueprint_handle bp;
-    rtechnique_handle tech;
-};
-
 enum rtechnique_desc_flag
 {
     RTECHNIQUE_DESC_FLAG_PRIMITIVE_RESTART_ENABLED = RTECHNIQUE_FLAG_PRIMITIVE_RESTART_ENABLED,
@@ -458,6 +452,16 @@ struct rbuffer_target_desc
     vkr_buffer_cfg cfg{};
 };
 
+struct rmaterial_desc
+{
+    // Materials can be updated, so we include a handle for that update
+    rmaterial_handle hndl;
+    rdraw_dyn_state dstate;
+    rdraw_state_override_flags override_mask;
+    const rtechnique_handle *techniques;
+    u32 technique_count;
+};
+
 enum rtarget_texture_type
 {
     RTARGET_TEXTURE_TYPE_COLOR,
@@ -555,20 +559,22 @@ using rmaterial_pool = slot_pool<rmaterial_info>;
 using rgeometry_pool = slot_pool<rgeom_info>;
 using rdrawable_pool = slot_pool<rdrawable>;
 using rtransform_pool = slot_pool<rtransform>;
+
 struct rproxy_create_rtexture_target_event
 {
     rtexture_target_handle hndl;
     small_str name;
-    // desc.name is nulled - the name lives in the small_str above so it survives the queue hop
-    rtexture_target_desc desc;
+    rformat format;
+    rtarget_texture_type type;
+    svec2 dims;
+    u32 flags;
 };
 
 struct rproxy_create_rbuffer_target_event
 {
     rbuffer_target_handle hndl;
     small_str name;
-    // desc.name is nulled - the name lives in the small_str above so it survives the queue hop
-    rbuffer_target_desc desc;
+    vkr_buffer_cfg cfg;
 };
 
 struct rproxy_create_rshader_event
@@ -607,6 +613,15 @@ struct rproxy_create_rgeom_event
     // Enough staging buffers for each vert stream plus index buffer
     static_array<vkr_buffer, MAX_VERT_BINDINGS + 1> staging_bufs;
     static_array<VkBufferCopy, MAX_VERT_BINDINGS + 1> regions;
+};
+
+struct rproxy_create_rmaterial_event
+{
+    small_str name;    
+    rmaterial_handle hndl;
+    rdraw_dyn_state dstate;
+    rdraw_state_override_flags override_mask;
+    static_array<rtechnique_handle, MAX_BP_COUNT> bp_techs;
 };
 
 enum rproxy_destroy_event_type
@@ -888,9 +903,9 @@ rgeom_handle create_rgeometry(renderer *rndr, const rgeom_desc &ci);
 rshader_handle create_rshader(renderer *rndr, const rshader_desc &sdr_info);
 rtexture_target_handle create_rtexture_target(renderer *rndr, const rtexture_target_desc &ci);
 rbuffer_target_handle create_rbuffer_target(renderer *rndr, const rbuffer_target_desc &ci);
+rmaterial_handle upsert_rmaterial(renderer *rndr, const rmaterial_desc &md);
 
 // These just give out the handle - the slot is placed and data set in the snapshot
-rmaterial_handle create_rmaterial(renderer *rndr);
 rdrawable_handle create_rdrawable(renderer *rndr);
 rtransform_handle create_rtransform(renderer *rndr);
 

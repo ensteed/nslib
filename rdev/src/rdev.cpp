@@ -427,8 +427,8 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     register_geometries(&app->rndr, geom_stream_gp, geom_pool, &ctxt->arenas.stack);
     register_textures(&app->rndr, tex_pool, &ctxt->arenas.stack);
     register_shaders(&app->rndr, shdr_pool, &ctxt->arenas.stack);
-    register_techniques(&app->rndr, tech_pool, shdr_pool, &ctxt->arenas.stack);
-    register_materials(&app->rndr, mat_pool);
+    register_techniques(&app->rndr, tech_pool, *shdr_pool, &ctxt->arenas.stack);
+    register_materials(&app->rndr, mat_pool, *tech_pool, &ctxt->arenas.stack);
 
     // Create render targets
     // create_rtexture_target(&app->rndr, TEXTURE_TARGET_COLOR(MAIN_PASS_COLOR_NAME));

@@ -394,9 +394,9 @@ intern rtexture_flags get_rtexture_flags(asset_flags flags)
     return test_flags(flags, make_flag(TEXTURE_CUBEMAP_BIT)) ? RTEXTURE_FLAG_CUBEMAP : RTEXTURE_FLAG_NONE;
 }
 
-intern void set_technique_pass_desc(rtechnique_pass_desc *dst, const technique_pass &src, shader_pool *sp)
+intern void set_technique_pass_desc(rtechnique_pass_desc *dst, const technique_pass &src, const shader_pool &sp)
 {
-    shader_item_ref shdr = find_asset(sp, src.shader);
+    shader_item_const_ref shdr = find_asset(sp, src.shader);
     dst->shader = is_valid(shdr) ? shdr.item->rhndl : rshader_handle{};
     dst->bp_info.pid = src.bp_pass;
     dst->bp_info.spi = src.bp_subpass;
@@ -515,7 +515,7 @@ u32 unregister_textures(renderer *rndr, texture *const textures[], u32 count)
     return cnt;
 }
 
-bool register_technique(renderer *rndr, technique *tech, shader_pool *sp, mem_arena *scratch)
+bool register_technique(renderer *rndr, technique *tech, const shader_pool &sp, mem_arena *scratch)
 {
     rtechnique_desc tdesc{};
     tdesc.name = ls(tech->name);
@@ -533,13 +533,13 @@ bool register_technique(renderer *rndr, technique *tech, shader_pool *sp, mem_ar
     return get_and_log_upload_asset_result(tech);
 }
 
-u32 register_techniques(renderer *rndr, technique_pool *tech_pool, shader_pool *sp, mem_arena *scratch)
+u32 register_techniques(renderer *rndr, technique_pool *tech_pool, const shader_pool &sp, mem_arena *scratch)
 {
     auto upload_func = [rndr, sp, scratch](technique *tech) -> bool { return register_technique(rndr, tech, sp, scratch); };
     return run_func_on_each_asset(tech_pool, upload_func);
 }
 
-u32 register_techniques(renderer *rndr, technique *const techs[], u32 count, shader_pool *sp, mem_arena *scratch)
+u32 register_techniques(renderer *rndr, technique *const techs[], u32 count, const shader_pool &sp, mem_arena *scratch)
 {
     u32 cnt{0};
     for (u32 i = 0; i < count; ++i) {
@@ -570,23 +570,36 @@ u32 unregister_techniques(renderer *rndr, technique *const techs[], u32 count)
     return cnt;
 }
 
-bool register_material(renderer *rndr, material *mat)
+bool register_material(renderer *rndr, material *mat, const technique_pool &tpool, mem_arena *scratch)
 {
-    mat->rhndl = create_rmaterial(rndr);
+    rmaterial_desc mdesc{};
+    mdesc.dstate = get_dynamic_state(*mat);
+    mdesc.hndl = mat->rhndl;
+    mdesc.override_mask = get_dynamic_state_override_flags(mat->override_mask);
+    mdesc.technique_count = mat->techniques.size;
+    auto techniques = mem_alloc<rtechnique_handle>(scratch, mdesc.technique_count);
+    for (u32 i = 0; i < mdesc.technique_count; ++i) {
+        auto rt = find_technique(tpool, mat->techniques[i]);
+        if (!is_valid(rt)) wlog("Missing technique %s for material %s", ls(mat->techniques[i]), ls(mat->name));
+        techniques[i] = rt.item ? rt.item->rhndl : rtechnique_handle{};
+    }
+    mdesc.techniques = techniques;
+    mat->rhndl = upsert_rmaterial(rndr, mdesc);
+    mem_free(techniques, scratch);
     return get_and_log_upload_asset_result(mat);
 }
 
-u32 register_materials(renderer *rndr, material_pool *mat_pool)
+u32 register_materials(renderer *rndr, material_pool *mat_pool, const technique_pool &tpool, mem_arena *scratch)
 {
-    auto upload_func = [rndr](material *mat) -> bool { return register_material(rndr, mat); };
+    auto upload_func = [rndr, tpool, scratch](material *mat) -> bool { return register_material(rndr, mat, tpool, scratch); };
     return run_func_on_each_asset(mat_pool, upload_func);
 }
 
-u32 register_materials(renderer *rndr, material *const mats[], u32 count)
+u32 register_materials(renderer *rndr, material *const mats[], u32 count, const technique_pool &tpool, mem_arena *scratch)
 {
     u32 cnt{0};
     for (u32 i = 0; i < count; ++i) {
-        if (register_material(rndr, mats[i])) ++cnt;
+        if (register_material(rndr, mats[i], tpool, scratch)) ++cnt;
     }
     return cnt;
 }
@@ -822,10 +835,6 @@ void build_snapshot(sim_snapshot *ss, const build_snapshot_params &ssp)
                 }
             }
         }
-
-        // cur_dst_v->rbp = find_render_blueprint(ssp.rndr, rblueprint_handle hndl) cur_dst_v->layer_mask = cur_src_v->layer_mask;
-        // ss->viewports[view_i] ss->viewports[view_i].passes.size = cur_v->passes.size;
-        // viewport_ss_entry *vp_entry =.layer_mask = cur_v->
     }
 
     // Transform updates
@@ -841,26 +850,56 @@ void build_snapshot(sim_snapshot *ss, const build_snapshot_params &ssp)
 
     // Drawable updates
     auto sm_tbl = get_static_mesh_tbl(ssp.sr.cdb);
-    auto matp = get_asset_pool<material>(ssp.cg);
-    
+    auto matp = get_material_pool(ssp.cg);
+    auto geoms = get_geometry_pool(ssp.cg);
+
     ss->draw_update_count = sm_tbl->aset.items.size;
     ss->draw_updates = mem_alloc<drawable_ss_update>(&ss->arena, ss->draw_update_count);
     for (u32 i = 0; i < ss->draw_update_count; ++i) {
         auto src_sm = get_static_mesh(*sm_tbl, sm_tbl->aset.items[i]);
         auto src_tf_idx = find_transform(*tf_tbl, src_sm->entity);
         auto src_tf = get_transform(*tf_tbl, src_tf_idx);
-        
+        auto geom = find_geometry(*geoms, src_sm->geom_id);
+
+        if (!is_valid(geom)) {
+            wlog("Static model at idx %u's geometry %s was not found", sm_tbl->aset.items[i], ls(src_sm->geom_id));
+        }
+
         auto dst = &ss->draw_updates[i];
         dst->d.layers = src_sm->layers;
         dst->d.tform = src_tf->rhndl;
         dst->hndl = src_sm->rhndl;
-        dst->d.items.size = src_sm->mat_mapping.size;
-        //dst->d.tform = 
-        for (u32 smi = 0; smi < src_sm->mat_mapping.size; ++smi) {
-            auto 
+
+        // If this assert fires we need to increase our capacity or investigate this static model and see what's up
+        asrt(src_sm->mat_mapping.size <= dst->d.items.capacity);
+
+        // Go through each material to submesh slot pair and get the material render handle and the correct submesh
+        // index from the material slot for each pair.
+        dst->d.items.size = 0;
+        for (u32 smi = 0; smi < src_sm->mat_mapping.size && is_valid(geom); ++smi) {
+            auto src_item = &src_sm->mat_mapping[smi];
+            auto cur_mat = find_material(*matp, src_item->mat_id);
+            if (!is_valid(cur_mat)) {
+                wlog("Skipping drawable material %s assigned to submesh slot %u as no material was found",
+                     ls(src_item->mat_id),
+                     src_item->sm_mat_slot);
+                continue;
+            }
+
+            auto dst_item = &dst->d.items[dst->d.items.size];
+            dst_item->geom = geom.item->rhndl;
+            dst_item->mat = cur_mat.item->rhndl;
+            dst_item->subgeom = find_subgeom_by_mat_slot(geom.item, src_item->sm_mat_slot);
+            if (dst_item->subgeom == INVALID_IDX) {
+                wlog("Skipping drawable material %s assigned to submesh slot %u - material found but not submesh slot",
+                     ls(src_item->mat_id),
+                     src_item->sm_mat_slot);
+                continue;
+            }
+
+            ++dst->d.items.size;
         }
     }
-    
 }
 
 } // namespace nslib

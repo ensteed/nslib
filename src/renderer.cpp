@@ -1006,28 +1006,28 @@ intern void process_rtexture_create_event(renderer *rndr, const rproxy_create_rt
 
 intern void process_rtexture_target_create_event(renderer *rndr, const rproxy_create_rtexture_target_event &ev)
 {
-    const rtexture_target_desc *ci = &ev.desc;
+    //const rtexture_target_desc *ci = &ev.desc;
     rtexture_target *item = place_slot(&rndr->rtargets.textures, ev.hndl);
 
     strncpy(item->name, ev.name, SMALL_STR_LEN - 1);
-    item->flags = ci->flags;
+    item->flags = ev.flags;
 
     // If parameter not here its cause I want to leave at default on purpose
-    item->cfg.format = get_vk_format(ci->format);
-    bool is_color = (ci->type == RTARGET_TEXTURE_TYPE_COLOR || ci->type == RTARGET_TEXTURE_TYPE_CUBE_COLOR);
+    item->cfg.format = get_vk_format(ev.format);
+    bool is_color = (ev.type == RTARGET_TEXTURE_TYPE_COLOR || ev.type == RTARGET_TEXTURE_TYPE_CUBE_COLOR);
     item->cfg.usage =
         VK_IMAGE_USAGE_SAMPLED_BIT | (is_color ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
-    item->cfg.im_create_flags = ci->type > RTARGET_TEXTURE_TYPE_DEPTH ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
+    item->cfg.im_create_flags = ev.type > RTARGET_TEXTURE_TYPE_DEPTH ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
     // Default dims were already resolved to the window size on the sim thread in create_rtexture_target
-    item->cfg.dims = {ci->dims, 1u};
+    item->cfg.dims = {ev.dims, 1u};
     item->cfg.mem_usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
     item->cfg.alloc_flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
-    item->cfg.array_layers = ci->type > RTARGET_TEXTURE_TYPE_DEPTH ? 6u : 1u;
+    item->cfg.array_layers = ev.type > RTARGET_TEXTURE_TYPE_DEPTH ? 6u : 1u;
     item->cfg.priority = 1.0f;
     item->cfg.user_data = item->name;
     item->cfg.vma_alloc = &rndr->vk.inst.device.vma_alloc;
 
-    item->iv_cfg.view_type = ci->type > RTARGET_TEXTURE_TYPE_DEPTH ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
+    item->iv_cfg.view_type = ev.type > RTARGET_TEXTURE_TYPE_DEPTH ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
     item->iv_cfg.srange.baseArrayLayer = 0;
     item->iv_cfg.srange.layerCount = 1;
     item->iv_cfg.srange.baseMipLevel = 0;
@@ -1060,7 +1060,7 @@ intern void process_rbuffer_target_create_event(renderer *rndr, const rproxy_cre
     strncpy(item->name, ev.name, SMALL_STR_LEN - 1);
     // TODO: Don't actually just have cfg in the ci - edit this to only include actual needed things - for now we just
     // use it
-    item->cfg = ev.desc.cfg;
+    item->cfg = ev.cfg;
     item->cfg.user_data = item->name;
     for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
         auto cur_b = &item->frames[i];
@@ -1875,13 +1875,15 @@ rshader_handle create_rshader(renderer *rndr, const rshader_desc &sdr_info)
     return hndl;
 }
 
-rmaterial_handle create_rmaterial(renderer *rndr)
+rmaterial_handle upsert_rmaterial(renderer *rndr, const rmaterial_desc &md)
 {
-    auto hndl = reserve_slot(&rndr->materials);
+    auto hndl = md.hndl;
+    if (!is_valid(hndl)) hndl = reserve_slot(&rndr->materials);
     if (!is_valid(hndl)) {
         wlog("No more slots left for materials");
         return {};
     }
+    // TODO: Create rproxy event for material again
     return hndl;
 }
 
@@ -1921,12 +1923,11 @@ rtexture_target_handle create_rtexture_target(renderer *rndr, const rtexture_tar
     rproxy_create_rtexture_target_event ev{};
     ev.hndl = hndl;
     strncpy(ev.name, ci.name, SMALL_STR_LEN - 1);
-    ev.desc = ci;
-    ev.desc.name = nullptr;
-    // Window queries belong to the platform thread, so resolve the default dims here rather than on the render thread
-    if (ev.desc.dims == svec2{}) {
-        ev.desc.dims = get_window_pixel_size(rndr->vk.cfg.window);
-    }
+    ev.dims = (ci.dims == svec2{}) ? get_window_pixel_size(rndr->vk.cfg.window) : ci.dims;
+    ev.flags =  ci.flags;
+    ev.format = ci.format;
+    ev.type = ci.type;
+    
     asrt(spsc_push(&rndr->proxy_events.rtex_target_create_q, ev));
     asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_CREATE_RTEX_TARGET));
     // Hash the truncated name so the key matches the id the render thread sets on the item
@@ -1956,8 +1957,7 @@ rbuffer_target_handle create_rbuffer_target(renderer *rndr, const rbuffer_target
     rproxy_create_rbuffer_target_event ev{};
     ev.hndl = hndl;
     strncpy(ev.name, ci.name, SMALL_STR_LEN - 1);
-    ev.desc = ci;
-    ev.desc.name = nullptr;
+    ev.cfg = ci.cfg;
     asrt(spsc_push(&rndr->proxy_events.rbuf_target_create_q, ev));
     asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_CREATE_RBUF_TARGET));
     // Hash the truncated name so the key matches the id the render thread sets on the item
