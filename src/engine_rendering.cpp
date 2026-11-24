@@ -160,31 +160,31 @@ intern u32 run_func_on_each_comp(CompTbl *pool, UploadFunc func)
     return success_count;
 }
 
-void prepare_materials(rmanifest *m, asset_cache *cg)
+void prepare_materials(rmanifest *, asset_cache *)
 {
-    auto mpool = get_asset_pool<material>(cg);
-    auto tex_pool = get_asset_pool<texture>(cg);
+    // auto mpool = get_asset_pool<material>(cg);
+    // auto tex_pool = get_asset_pool<texture>(cg);
 
-    // Update materials that need updating
-    for (auto mat_iter = asset_pool_begin(mpool); is_valid(mat_iter); mat_iter = asset_pool_next(mpool, mat_iter)) {
-        auto minfo = get_slot_item(&m->rndr->materials, mat_iter.item->rhndl);
-        if (test_flags(mat_iter.item->flags, make_flag(ASSET_DIRTY_BIT))) {
-            minfo->fif_dirty = MAX_FRAMES_IN_FLIGHT;
-        }
-        if (minfo->fif_dirty > 0) {
-            minfo->dstate = get_dynamic_state(*mat_iter.item);
-            minfo->override_mask = get_dynamic_state_override_flags(mat_iter.item->override_mask);
+    // // Update materials that need updating
+    // for (auto mat_iter = asset_pool_begin(mpool); is_valid(mat_iter); mat_iter = asset_pool_next(mpool, mat_iter)) {
+    //     auto minfo = get_slot_item(&m->rndr->materials.items, mat_iter.item->rhndl);
+    //     if (test_flags(mat_iter.item->flags, make_flag(ASSET_DIRTY_BIT))) {
+    //         minfo->fif_dirty = MAX_FRAMES_IN_FLIGHT;
+    //     }
+    //     if (minfo->fif_dirty > 0) {
+    //         minfo->dstate = get_dynamic_state(*mat_iter.item);
+    //         minfo->override_mask = get_dynamic_state_override_flags(mat_iter.item->override_mask);
 
-            material_ssbo_data md{};
-            md.col = mat_iter.item->col;
-            md.use_col = (u32)test_flags(mat_iter.item->flags, make_flag(MATERIAL_USE_COLOR_BIT));
-            md.sampler_idx = get_rsampler(mat_iter.item->textures[MAT_SAMPLER_SLOT_ALBEDO].sampler);
-            auto diffuse = find_asset(tex_pool, mat_iter.item->textures[MAT_SAMPLER_SLOT_ALBEDO].id);
-            md.tex_pool_idx = is_valid(diffuse) ? diffuse.item->rhndl.pool_idx : INVALID_IDX;
-            md.tex_layer = is_valid(diffuse) ? diffuse.item->rhndl.hndl.sid.si : 0;
-            update_material_data(m, mat_iter.item->rhndl, &md);
-        }
-    }
+    //         material_ssbo_data md{};
+    //         md.col = mat_iter.item->col;
+    //         md.use_col = (u32)test_flags(mat_iter.item->flags, make_flag(MATERIAL_USE_COLOR_BIT));
+    //         md.sampler_idx = get_rsampler(mat_iter.item->textures[MAT_SAMPLER_SLOT_ALBEDO].sampler);
+    //         auto diffuse = find_asset(tex_pool, mat_iter.item->textures[MAT_SAMPLER_SLOT_ALBEDO].id);
+    //         md.tex_pool_idx = is_valid(diffuse) ? diffuse.item->rhndl.pool_idx : INVALID_IDX;
+    //         md.tex_layer = is_valid(diffuse) ? diffuse.item->rhndl.hndl.sid.si : 0;
+    //         update_material_data(m, mat_iter.item->rhndl, &md);
+    //     }
+    // }
 }
 
 void prepare_transforms(rmanifest *, sim_region *)
@@ -573,6 +573,7 @@ u32 unregister_techniques(renderer *rndr, technique *const techs[], u32 count)
 bool register_material(renderer *rndr, material *mat, const technique_pool &tpool, mem_arena *scratch)
 {
     rmaterial_desc mdesc{};
+    mdesc.name = ls(mat->name);
     mdesc.dstate = get_dynamic_state(*mat);
     mdesc.hndl = mat->rhndl;
     mdesc.override_mask = get_dynamic_state_override_flags(mat->override_mask);
@@ -752,7 +753,8 @@ u32 register_transforms(renderer *rndr, transform *const tfs[], u32 count)
 
 bool unregister_transform(renderer *rndr, transform *tf)
 {
-    return free_slot(&rndr->transforms, tf->rhndl);
+    // remove from active set if exists
+    return free_slot(&rndr->transforms.items, tf->rhndl);
 }
 
 u32 unregister_transforms(renderer *rndr, transform_tbl *tf_tbl)
@@ -773,7 +775,7 @@ u32 unregister_transforms(renderer *rndr, transform *const tfs[], u32 count)
 void build_snapshot(sim_snapshot *ss, const build_snapshot_params &ssp)
 {
     auto camt = get_camera_tbl(ssp.sr.cdb);
-    ss->step_count = ssp.step_count;
+    ss->step = ssp.step;
     ss->step_anchor_ns = ssp.step_anchor_ns;
     ss->elapsed = ssp.elapsed;
     ss->dt = ssp.dt;

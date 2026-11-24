@@ -9,7 +9,7 @@ void enqueue_draws(rmanifest *m)
         // Add a draw for each subgeom entry in the drawable
         for (u32 subg_i = 0; subg_i < s.item->items.size; ++subg_i) {
             auto cur_subg = &s.item->items[subg_i];
-            auto mat = get_slot_item(&m->rndr->materials, cur_subg->mat);
+            auto mat = get_slot_item(&m->rndr->materials.items, cur_subg->mat);
             if (!mat) continue;
             // Loop over the techniques
             for (u32 tech_i = 0; tech_i < mat->techs.size; ++tech_i) {

@@ -37,7 +37,7 @@ struct viewport_ss_entry
 struct sim_snapshot
 {
     mem_arena arena;
-    u32 step_count;
+    u32 step;
     s64 step_anchor_ns;
     f64 elapsed;
     f32 dt;

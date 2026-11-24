@@ -121,7 +121,7 @@ u32 unregister_transforms(renderer *rndr, transform *const tfs[], u32 count);
 
 struct build_snapshot_params
 {
-    u32 step_count;
+    u32 step;
     s64 step_anchor_ns;
     f32 dt;
     f64 elapsed;

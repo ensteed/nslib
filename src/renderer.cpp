@@ -298,7 +298,7 @@ intern void terminate_global_descriptor_info(renderer *rndr)
     // Terminate our default descriptor layout sets
     ilog("Terminating global desc info");
     vkr_terminate_desc_pool(rndr->desc_info.pool, &rndr->vk);
-    vkr_terminate_chunked_buffer(&rndr->desc_info.material_ssbo, &rndr->vk);
+    vkr_terminate_buffer(&rndr->desc_info.material_ssbo.buffer, &rndr->vk);
     vkr_terminate_buffer(&rndr->desc_info.transform_ssbo.buffer, &rndr->vk);
     vkr_terminate_buffer(&rndr->desc_info.frame_ubo.buffer, &rndr->vk);
     vkr_terminate_buffer(&rndr->desc_info.pass_ssbo.buffer, &rndr->vk);
@@ -493,7 +493,7 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     }
 
     //////////////////////////
-    // Create Instance SSBO //
+    // Create Transform SSBO //
     //////////////////////////
     // We allocate a buffer big enough to have a slot for each frame in flight so we can avoid needing to sync stuff..
     // or create a slot in the buffer for every update and retire the old
@@ -526,23 +526,15 @@ intern b8 init_global_descriptor_info(renderer *rndr,
         return result;
     }
 
-    // Set up shared chunked buffer config
-    vkr_chunked_buffer_cfg cb_cfg{};
-    cb_cfg.buffer_cfg.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-    cb_cfg.buffer_cfg.mem_usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
-    cb_cfg.buffer_cfg.alloc_flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
-    cb_cfg.buffer_cfg.vma_alloc = &rndr->vk.inst.device.vma_alloc;
-    cb_cfg.chunk_tracking_arena = &rndr->arenas.free_list;
-
     //////////////////////////
     // Create material SSBO //
     //////////////////////////
     sizet mat_buf_fif_sz = dip.material_ssbo_block_sz * ac.materials;
-    cb_cfg.buffer_cfg.buffer_size = mat_buf_fif_sz * MAX_FRAMES_IN_FLIGHT;
-    cb_cfg.section_count = MAX_FRAMES_IN_FLIGHT;
-    cb_cfg.chunk_size = dip.material_ssbo_block_sz;
-    cb_cfg.buffer_cfg.vma_alloc_name = "material_ssbo";
-    if (!vkr_init_chunked_buffer(&rndr->desc_info.material_ssbo, cb_cfg)) {
+    rndr->desc_info.material_ssbo.block_size = dip.material_ssbo_block_sz;
+    rndr->desc_info.material_ssbo.fif_block_count = ac.materials;
+    b_cfg.buffer_size = mat_buf_fif_sz * MAX_FRAMES_IN_FLIGHT;
+    b_cfg.vma_alloc_name = "material_ssbo";
+    if (!vkr_init_buffer(&rndr->desc_info.material_ssbo.buffer, b_cfg)) {
         terminate_global_descriptor_info(rndr);
         return false;
     }
@@ -773,10 +765,10 @@ intern void init_render_resources(renderer *rndr, const renderer_cfg &rcfg)
 {
     init_slot_pool(&rndr->shaders, rcfg.acounts.shaders, &rndr->arenas.free_list);
     init_slot_pool(&rndr->techniques, rcfg.acounts.techniques, &rndr->arenas.free_list);
-    init_slot_pool(&rndr->materials, rcfg.acounts.materials, &rndr->arenas.free_list);
+    init_active_set_pool(&rndr->materials, rcfg.acounts.materials, &rndr->arenas.free_list);
     init_slot_pool(&rndr->geometry, rcfg.acounts.geometries, &rndr->arenas.free_list);
     init_slot_pool(&rndr->drawables, rcfg.acounts.drawables, &rndr->arenas.free_list);
-    init_slot_pool(&rndr->transforms, rcfg.acounts.transforms, &rndr->arenas.free_list);
+    init_active_set_pool(&rndr->transforms, rcfg.acounts.transforms, &rndr->arenas.free_list);
     rtexture_regisitry_cfg cfg{
         .persist_fl = &rndr->arenas.free_list,
         .scratch_stack = &rndr->arenas.stack,
@@ -792,11 +784,11 @@ intern void terminate_render_resources(renderer *rndr)
     ilog("Terminating render resources...\n%lu geoms, %lu textures, %lu mats, %lu techniques, %lu shdrs, %lu drawables, %lu transforms",
          get_slot_used_count(rndr->geometry),
          get_slot_used_count(rndr->textures),
-         get_slot_used_count(rndr->materials),
+         get_slot_used_count(rndr->materials.items),
          get_slot_used_count(rndr->techniques),
          get_slot_used_count(rndr->shaders),
          get_slot_used_count(rndr->drawables),
-         get_slot_used_count(rndr->transforms));
+         get_slot_used_count(rndr->transforms.items));
 
     // Geometries
     for (auto iter = slot_pool_begin(&rndr->geometry); is_valid(iter); iter = slot_pool_next(&rndr->geometry, iter)) {
@@ -808,7 +800,7 @@ intern void terminate_render_resources(renderer *rndr)
     terminate_rtexture_registry(&rndr->textures);
 
     // Materials
-    terminate_slot_pool(&rndr->materials);
+    terminate_active_set_pool(&rndr->materials);
 
     // Techniques
     for (auto iter = slot_pool_begin(&rndr->techniques); is_valid(iter); iter = slot_pool_next(&rndr->techniques, iter)) {
@@ -826,7 +818,7 @@ intern void terminate_render_resources(renderer *rndr)
     terminate_slot_pool(&rndr->drawables);
 
     // Transforms
-    terminate_slot_pool(&rndr->transforms);
+    terminate_active_set_pool(&rndr->transforms);
 }
 
 intern void handle_window_resize(renderer *rndr)
@@ -1006,7 +998,7 @@ intern void process_rtexture_create_event(renderer *rndr, const rproxy_create_rt
 
 intern void process_rtexture_target_create_event(renderer *rndr, const rproxy_create_rtexture_target_event &ev)
 {
-    //const rtexture_target_desc *ci = &ev.desc;
+    // const rtexture_target_desc *ci = &ev.desc;
     rtexture_target *item = place_slot(&rndr->rtargets.textures, ev.hndl);
 
     strncpy(item->name, ev.name, SMALL_STR_LEN - 1);
@@ -1071,6 +1063,12 @@ intern void process_rbuffer_target_create_event(renderer *rndr, const rproxy_cre
     }
 }
 
+intern void *get_desc_block_ptr(const desc_block_buffer &b, idx_t idx, idx_t fif)
+{
+    asrt(idx < b.fif_block_count);
+    return (u8 *)b.buffer.mem_info.pMappedData + b.block_size * (fif * b.fif_block_count + idx);
+}
+
 intern void process_rshader_create_event(renderer *rndr, const rproxy_create_rshader_event &ev)
 {
     rshader_info *shdr = place_slot(&rndr->shaders, ev.hndl);
@@ -1078,6 +1076,29 @@ intern void process_rshader_create_event(renderer *rndr, const rproxy_create_rsh
     for (u8 i = 0; i < RSHADER_STAGE_TYPE_COUNT; ++i) {
         shdr->stages[i] = ev.stages[i];
     }
+}
+
+intern void prepare_materials(renderer *, u8 ) {
+}
+
+intern void process_rmaterial_upsert_event(renderer *rndr, const rproxy_upsert_rmaterial_event &ev)
+{
+    auto mat = get_slot_item(&rndr->materials.items, ev.hndl);
+    if (!mat) mat = place_slot(&rndr->materials.items, ev.hndl);
+
+    strncpy(mat->name, ev.name, SMALL_STR_LEN - 1);
+    mat->dstate = ev.dstate;
+    mat->override_mask = ev.override_mask;
+    // for (u8 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+    //     rndr->materials.dirty[i] |= 
+    // }
+
+    // mat->fif_mask = (1 << MAX_FRAMES_IN_FLIGHT) - 1;
+    // if (mat->active == INVALID_IDX) {
+    //     mat->active = rndr->materials.active_set.size;
+    //     arr_emplace_back(&rndr->materials.active_set, ev.hndl.sid.si);
+    // }
+    arr_copy(&mat->techs, &ev.techs);
 }
 
 intern void process_rtechnique_create_event(renderer *rndr, const rproxy_create_rtechnique_event &ev)
@@ -1356,6 +1377,14 @@ intern void process_destroy_geom_event(renderer *rndr, const rgeom_handle &hndl,
     arr_push_back(&rndr->deferred_frees[prev_fif], df);
 }
 
+intern void process_destroy_mat_event(renderer *rndr, const rmaterial_handle &hndl)
+{
+    // TODO: Need to remove from active set as well
+    auto item = get_slot_item(&rndr->materials.items, hndl);
+    asrt(item);
+    clear_slot(&rndr->materials.items, hndl);
+}
+
 intern void process_rproxy_destroy_event(renderer *rndr, idx_t fif)
 {
     rproxy_destroy_event ev{};
@@ -1380,6 +1409,11 @@ intern void process_rproxy_destroy_event(renderer *rndr, idx_t fif)
     case (RPROXY_DESTROY_EVENT_GEOM):
         process_destroy_geom_event(rndr, ev.geom, prev_fif);
         break;
+    case (RPROXY_DESTROY_EVENT_MATERAL):
+        process_destroy_mat_event(rndr, ev.mat);
+        break;
+    default:
+        elog("Invalid event type %d", ev.type);
     }
 }
 
@@ -1406,6 +1440,9 @@ intern void process_frame_proxy_events(renderer *rndr, idx_t fif)
             break;
         case RPROXY_EVENTQ_CREATE_RGEOM:
             process_rproxy_event(rndr, &rndr->proxy_events.rgeom_create_q, process_rgeom_create_event);
+            break;
+        case RPROXY_EVENTQ_UPSERT_RMAT:
+            process_rproxy_event(rndr, &rndr->proxy_events.rmat_upsert_q, process_rmaterial_upsert_event);
             break;
         case RPROXY_EVENTQ_DESTROY:
             process_rproxy_destroy_event(rndr, fif);
@@ -1676,6 +1713,7 @@ void push_geometry_attribute(vert_stream_desc *stream, const vert_attrib_desc &a
 void record_pending_uploads(renderer *rndr, VkCommandBuffer cmd_buf, idx_t fif)
 {
     // Recorded in enum order - each list holds only its own type so this loop order is the type recording order
+    u32 buff_copy_count = 0;
     for (u32 ti = 0; ti < RUPLOAD_OP_TYPE_COUNT; ++ti) {
         auto cur_list = &rndr->pending_uploads[ti];
         for (sizet i = 0; i < cur_list->size; ++i) {
@@ -1687,6 +1725,7 @@ void record_pending_uploads(renderer *rndr, VkCommandBuffer cmd_buf, idx_t fif)
                 break;
             case (RUPLOAD_OP_GEOMETRY):
                 record_pending_geom_upload(rndr, cmd_buf, fif, cur_op->geom);
+                ++buff_copy_count;
                 break;
             default:
                 elog("Failure - invalid type %d", (s32)cur_op->type);
@@ -1694,6 +1733,18 @@ void record_pending_uploads(renderer *rndr, VkCommandBuffer cmd_buf, idx_t fif)
         }
         // Don't need to call any dtors
         cur_list->size = 0;
+    }
+
+    // Create memory barrier for reading all of the stuff we just uploaded
+    if (buff_copy_count > 0) {
+        VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        mb.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
+        auto src_stage = VK_PIPELINE_STAGE_TRANSFER_BIT; // This is for vkCmdCopyBuffer
+        auto dst_stage = VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT; // vertex/index buffers (geometry) | vertex ssbos | fragment ssbos |
+                                                               // compute ssbos
+        vkCmdPipelineBarrier(cmd_buf, src_stage, dst_stage, 0, 1, &mb, 0, nullptr, 0, nullptr);
     }
 }
 
@@ -1877,13 +1928,19 @@ rshader_handle create_rshader(renderer *rndr, const rshader_desc &sdr_info)
 
 rmaterial_handle upsert_rmaterial(renderer *rndr, const rmaterial_desc &md)
 {
-    auto hndl = md.hndl;
-    if (!is_valid(hndl)) hndl = reserve_slot(&rndr->materials);
+    auto hndl = is_valid(md.hndl) ? md.hndl : reserve_slot(&rndr->materials.items);
     if (!is_valid(hndl)) {
         wlog("No more slots left for materials");
         return {};
     }
-    // TODO: Create rproxy event for material again
+    rproxy_upsert_rmaterial_event ev{};
+    strncpy(ev.name, md.name, SMALL_STR_LEN - 1);
+    ev.hndl = hndl;
+    ev.dstate = md.dstate;
+    ev.override_mask = md.override_mask;
+    arr_copy(&ev.techs, md.techniques, md.technique_count);
+    asrt(spsc_push(&rndr->proxy_events.rmat_upsert_q, ev));
+    asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_UPSERT_RMAT));
     return hndl;
 }
 
@@ -1899,7 +1956,7 @@ rdrawable_handle create_rdrawable(renderer *rndr)
 
 rtransform_handle create_rtransform(renderer *rndr)
 {
-    auto hndl = reserve_slot(&rndr->transforms);
+    auto hndl = reserve_slot(&rndr->transforms.items);
     if (!is_valid(hndl)) {
         wlog("No more slots left for transforms");
         return {};
@@ -1924,10 +1981,10 @@ rtexture_target_handle create_rtexture_target(renderer *rndr, const rtexture_tar
     ev.hndl = hndl;
     strncpy(ev.name, ci.name, SMALL_STR_LEN - 1);
     ev.dims = (ci.dims == svec2{}) ? get_window_pixel_size(rndr->vk.cfg.window) : ci.dims;
-    ev.flags =  ci.flags;
+    ev.flags = ci.flags;
     ev.format = ci.format;
     ev.type = ci.type;
-    
+
     asrt(spsc_push(&rndr->proxy_events.rtex_target_create_q, ev));
     asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_CREATE_RTEX_TARGET));
     // Hash the truncated name so the key matches the id the render thread sets on the item
@@ -2054,17 +2111,22 @@ bool destroy_rbuffer_target(renderer *rndr, const rbuffer_target_handle &hndl)
 
 bool destroy_rmaterial(renderer *rndr, const rmaterial_handle &hndl)
 {
-    return free_slot(&rndr->materials, hndl);
+    rproxy_destroy_event de{};
+    de.type = RPROXY_DESTROY_EVENT_MATERAL;
+    de.mat = hndl;
+    return destroy_rtype(rndr, &rndr->materials.items, hndl, de);
 }
 
 bool destroy_rdrawable(renderer *rndr, const rdrawable_handle &hndl)
 {
+    // TODO Handle with snapshot inclusion
     return free_slot(&rndr->drawables, hndl);
 }
 
 bool destroy_rtransform(renderer *rndr, const rtransform_handle &hndl)
 {
-    return free_slot(&rndr->transforms, hndl);
+    // TODO Handle with snapshot inclusion
+    return free_slot(&rndr->transforms.items, hndl);
 }
 
 rbuffer_target *get_rbuffer_target(renderer *rndr, rbuffer_target_handle hndl)

@@ -9,7 +9,6 @@
 #include "render_manifest.h"
 #include "rformat.h"
 #include "rtexture_registry.h"
-#include "vkr_chunked_buffer.h"
 
 struct ImGuiContext;
 
@@ -230,12 +229,10 @@ struct imgui_ctxt;
 
 struct rmaterial_info
 {
-    idx_t mat_ssbo;
+    small_str name;
     rdraw_dyn_state dstate;
     rdraw_state_override_flags override_mask;
     static_array<rtechnique_handle, MAX_MATERIAL_TECHNIQUE_COUNT> techs;
-    // Used to track how many fifs are left to process after update
-    u32 fif_dirty;
 };
 
 struct rshader_stage_info
@@ -373,7 +370,14 @@ struct rtransform
 {
     transform_trs cur;
     transform_trs prev;
-    u32 fif_remaining;
+    // It's better to use a mask than count, because a frame could be theoreticall by skipped if it returned early for
+    // some reason like a screen resize invalidating presentation. I'm not 100% that's the way it happens, and I don't
+    // want to dig in right now to find out, but a mask would always work and costs nothing.
+    u8 fif_mask;
+    // Similar to sim side, we keep a list of active transforms. This is because each frame must copy active transforms
+    // to SSBO - so a single update would produce FIF copies. Rather than iterating over ALL transform slots every
+    // frame, we iterate only over ones that are in the active set.
+    idx_t active{INVALID_IDX};
 };
 
 // This will cause targets to resize dynamically with the swapchain as well
@@ -454,6 +458,7 @@ struct rbuffer_target_desc
 
 struct rmaterial_desc
 {
+    const char *name;
     // Materials can be updated, so we include a handle for that update
     rmaterial_handle hndl;
     rdraw_dyn_state dstate;
@@ -550,15 +555,28 @@ struct global_descriptor_info
     // All transform data
     desc_block_buffer transform_ssbo;
     // All material data
-    vkr_chunked_buffer material_ssbo;
+    desc_block_buffer material_ssbo;
+};
+
+template<class T>
+struct active_set_pool
+{
+    slot_pool<T> items;
+    // Store dirty flag for each slot in each bit for each fif. Basically a compression technique here - we can use bit
+    // tricks to quickly loop over each bit in each bitfield as well
+    array<u64> dirty[MAX_FRAMES_IN_FLIGHT];
+    // Store SSBO data passed in on upsert proxy event
+    byte_array ssbo_data;
 };
 
 using rshader_pool = slot_pool<rshader_info>;
-using rtechnique_pool = slot_pool<rtechnique_info>;
 using rmaterial_pool = slot_pool<rmaterial_info>;
+using rtechnique_pool = slot_pool<rtechnique_info>;
+using rmaterial_active_set_pool = active_set_pool<rmaterial_info>;
 using rgeometry_pool = slot_pool<rgeom_info>;
 using rdrawable_pool = slot_pool<rdrawable>;
 using rtransform_pool = slot_pool<rtransform>;
+using rtransform_active_set_pool = active_set_pool<rtransform>;
 
 struct rproxy_create_rtexture_target_event
 {
@@ -615,13 +633,13 @@ struct rproxy_create_rgeom_event
     static_array<VkBufferCopy, MAX_VERT_BINDINGS + 1> regions;
 };
 
-struct rproxy_create_rmaterial_event
+struct rproxy_upsert_rmaterial_event
 {
-    small_str name;    
+    small_str name;
     rmaterial_handle hndl;
     rdraw_dyn_state dstate;
     rdraw_state_override_flags override_mask;
-    static_array<rtechnique_handle, MAX_BP_COUNT> bp_techs;
+    static_array<rtechnique_handle, MAX_MATERIAL_TECHNIQUE_COUNT> techs;
 };
 
 enum rproxy_destroy_event_type
@@ -632,6 +650,7 @@ enum rproxy_destroy_event_type
     RPROXY_DESTROY_EVENT_TECHNIQUE,
     RPROXY_DESTROY_EVENT_TEXTURE,
     RPROXY_DESTROY_EVENT_GEOM,
+    RPROXY_DESTROY_EVENT_MATERAL,
 };
 
 struct rproxy_destroy_event
@@ -645,6 +664,7 @@ struct rproxy_destroy_event
         rtechnique_handle tech;
         rtexture_handle tex;
         rgeom_handle geom;
+        rmaterial_handle mat;
     };
 };
 
@@ -657,6 +677,7 @@ enum rproxy_eventq_type
     RPROXY_EVENTQ_CREATE_RTECH,
     RPROXY_EVENTQ_CREATE_RTEX,
     RPROXY_EVENTQ_CREATE_RGEOM,
+    RPROXY_EVENTQ_UPSERT_RMAT,
     RPROXY_EVENTQ_DESTROY,
 };
 
@@ -671,6 +692,7 @@ struct rproxy_event_queues
     spsc_queue<rproxy_create_rtechnique_event, MAX_TECH_CREATE_EVENTS_PER_FRAME> rtech_create_q;
     spsc_queue<rproxy_create_rtexture_event, MAX_TEX_CREATE_EVENTS_PER_FRAME> rtex_create_q;
     spsc_queue<rproxy_create_rgeom_event, MAX_GEOM_CREATE_EVENTS_PER_FRAME> rgeom_create_q;
+    spsc_queue<rproxy_upsert_rmaterial_event, MAX_MAT_UPSERT_EVENTS_PER_FRAME> rmat_upsert_q;
     spsc_queue<rproxy_destroy_event, MAX_DESTROY_EVENTS_PER_FRAME> rdestroy_q;
 };
 
@@ -681,6 +703,8 @@ enum rupload_op_type
     RUPLOAD_OP_INVALID = -1,
     RUPLOAD_OP_TEXTURE,
     RUPLOAD_OP_GEOMETRY,
+    RUPLOAD_OP_MATERIAL,
+    RUPLOAD_OP_TRANSFORM,
     RUPLOAD_OP_TYPE_COUNT
 };
 
@@ -697,6 +721,11 @@ struct rupload_geometry_op
     u32 layout;
     static_array<vkr_buffer, MAX_VERT_BINDINGS + 1> staging_bufs;
     static_array<VkBufferCopy, MAX_VERT_BINDINGS + 1> regions;
+};
+
+struct rupload_material_op
+{
+    rmaterial_handle mslot;
 };
 
 struct rupload_op
@@ -760,7 +789,7 @@ struct renderer
 
     rshader_pool shaders;
     rtechnique_pool techniques;
-    rmaterial_pool materials;
+    rmaterial_active_set_pool materials;
     rgeometry_pool geometry;
 
     // Specialized registry for textures
@@ -770,7 +799,7 @@ struct renderer
     rdrawable_pool drawables;
 
     // Used to allocate transforms for the transform SSBO
-    rtransform_pool transforms;
+    rtransform_active_set_pool transforms;
 
     // Frames in flight
     static_array<frame_context, MAX_FRAMES_IN_FLIGHT> fifs{};
@@ -805,6 +834,7 @@ struct renderer
     // Sim thread pushes, render thread pops (see process_frame_proxy_events)
     rproxy_event_queues proxy_events{};
 
+    // Each rupload type gets its own array so we don't have to worry about size
     static_array<rupload_op, MAX_UPLOADS_PER_FRAME> pending_uploads[RUPLOAD_OP_TYPE_COUNT];
     static_array<deferred_free, MAX_DEFERRED_FREES_PER_FRAME> deferred_frees[MAX_FRAMES_IN_FLIGHT];
 };
@@ -875,6 +905,24 @@ constexpr sizet calculate_manifest_approximate_needed_capacity(const manifest_ma
     return sizeof(rmanifest) + pass_sz + view_sz + job_sz + buffer_targets + texture_targets;
 }
 
+template<typename T>
+void init_active_set_pool(active_set_pool<T> *as, sizet capacity, mem_arena *arena)
+{
+    init_slot_pool(&as->items, capacity, arena);
+    for (u32 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+        arr_init(&as->dirty[i], arena, capacity);
+    }
+}
+
+template<typename T>
+void terminate_active_set_pool(active_set_pool<T> *as)
+{
+    terminate_slot_pool(&as->items);
+    for (u32 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+        arr_terminate(&as->dirty[i]);
+    }
+}
+
 rformat get_swapchain_format(renderer *rnd);
 idx_t push_geometry_stream_group(renderer *rndr, const geometry_stream_group_desc &desc);
 idx_t find_geometry_stream_group(renderer *rndr, rid group_id);
@@ -909,14 +957,15 @@ rmaterial_handle upsert_rmaterial(renderer *rndr, const rmaterial_desc &md);
 rdrawable_handle create_rdrawable(renderer *rndr);
 rtransform_handle create_rtransform(renderer *rndr);
 
+// Assets
 bool destroy_rtechnique(renderer *rndr, const rtechnique_handle &hndl);
 bool destroy_rtexture(renderer *rndr, const rtexture_handle &hndl);
 bool destroy_rgeom(renderer *rndr, const rgeom_handle &hndl);
 bool destroy_rshader(renderer *rndr, const rshader_handle &hndl);
 bool destroy_rtexture_target(renderer *rndr, const rtexture_target_handle &hndl);
 bool destroy_rbuffer_target(renderer *rndr, const rbuffer_target_handle &hndl);
-
 bool destroy_rmaterial(renderer *rndr, const rmaterial_handle &hndl);
+
 bool destroy_rdrawable(renderer *rndr, const rdrawable_handle &hndl);
 bool destroy_rtransform(renderer *rndr, const rtransform_handle &hndl);
 

@@ -10,7 +10,7 @@
 #include "render_thread.h"
 #include "vkr_texture_pool.h" // IWYU pragma: export
 #ifdef PROFILING_ENABLED
-#include "profiling.h"
+    #include "profiling.h"
 #endif
 #ifdef USE_IMGUI
     #include "imgui/imgui.h"
@@ -160,8 +160,7 @@ intern void setup_camera_controller(platform_ctxt *ctxt, rdev_app_ctxt *app)
         f32 factor = 4;
         vec4 horizontal = {right, -(f32)delta.y * factor};
         vec4 vertical = {{0, 0, 1}, (f32)delta.x * factor};
-        update_transform_orientation(
-            tf_tbl, camt_idx, math::orientation(vertical) * math::orientation(horizontal) * camt->trs.orientation);
+        update_transform_orientation(tf_tbl, camt_idx, math::orientation(vertical) * math::orientation(horizontal) * camt->trs.orientation);
     };
 
     auto move_forward_action = [](const input_trigger &t, void *data) {
@@ -215,9 +214,8 @@ intern void setup_camera_controller(platform_ctxt *ctxt, rdev_app_ctxt *app)
     app->movement_km.mbutton_mask = MBUTTON_MASK_NONE;
 }
 
-intern void setup_viewports(rdev_app_ctxt *app) {
-    
-}
+intern void setup_viewports(rdev_app_ctxt *app)
+{}
 
 intern void create_entity_grid(sim_region *region, const geometry &cube_geom, const geometry &rect_geom, rdev_app_ctxt *app)
 {
@@ -461,35 +459,6 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     return true;
 }
 
-// Loop through the scoobys
-void update_transforms(sim_region *sr)
-{
-    // transform_tbl *tf_tbl = get_transform_tbl(&sr->cdb);
-    // auto sys = &tf_tbl->sys;
-    // for (u32 i = 0; i < sys->active_set.size; ++i) {
-    //     auto tf = get_transform(sys->active_set[i], tf_tbl);
-
-    //     // Set this no matter what - even if not dirty we are in the active set which means last frame was dirty which
-    //     // means on this frame, we remove from active set and let settle to all frames
-    //     //tf->rfif_dirty = MAX_FRAMES_IN_FLIGHT;
-
-    //     // If the tform is dirty, mark it as processed and update cached, otherwise remove if from the active set
-    //     if (is_comp_dirty(*tf)) {
-    //         unset_flags(tf->flags, make_flag(COMP_DIRTY_BIT));
-    //         tf->cached = build_mat4_from_trs(tf->current);
-    //     }
-    //     else {
-    //         arr_swap_remove(&sys->active_set, tf->active_idx);
-    //         if (tf->active_idx < sys->active_set.size) {
-    //             // Get the swapped entity tform and update its active idx to the new position
-    //             auto other_tf = get_transform(sys->active_set[tf->active_idx], tf_tbl);
-    //             other_tf->active_idx = tf->active_idx;
-    //         }
-    //         tf->active_idx = INVALID_IDX;
-    //     }
-    // }
-}
-
 intern void simulate(platform_ctxt *ctxt, rdev_app_ctxt *app, f64 dt)
 {
     // Move the cam if needed
@@ -500,11 +469,10 @@ intern void simulate(platform_ctxt *ctxt, rdev_app_ctxt *app, f64 dt)
         idx_t cam_tform_idx = find_transform(*tf_tbl, app->cam_id);
         auto cam_tform = get_transform(tf_tbl, cam_tform_idx);
         auto right = math::right_vec(cam_tform->trs.orientation);
-        vec3 forward_or_up = cam->ptype == CAMERA_PROJ_TYPE_ORTHO ? math::up_vec(cam_tform->trs.orientation)
-                                                                  : math::target_vec(cam_tform->trs.orientation);
-        update_transform_pos(tf_tbl,
-                             cam_tform_idx,
-                             cam_tform->trs.world_pos + (right * app->movement.x + forward_or_up * app->movement.y) * (f32)dt * 10);
+        vec3 forward_or_up =
+            cam->ptype == CAMERA_PROJ_TYPE_ORTHO ? math::up_vec(cam_tform->trs.orientation) : math::target_vec(cam_tform->trs.orientation);
+        update_transform_pos(
+            tf_tbl, cam_tform_idx, cam_tform->trs.world_pos + (right * app->movement.x + forward_or_up * app->movement.y) * (f32)dt * 10);
     }
     static double update_tm = 0.0;
     static double render_tm = 0.0;
@@ -518,8 +486,6 @@ intern void simulate(platform_ctxt *ctxt, rdev_app_ctxt *app, f64 dt)
             update_transform_orientation(tf_tbl, (idx_t)i, curtf->trs.orientation * math::orientation(axis_angle));
         }
     }
-
-    update_transforms(&app->rgn);
 }
 
 constexpr f64 MAX_CATCHUP_FRAMES = 4;
@@ -546,12 +512,13 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
     // events stay queued for the next one instead of getting dropped. After the first step the queue is empty, so the
     // map calls in any catchup steps are no-ops.
     while (app->accum_ns >= FIXED_STEP_NS) {
+        // Set the current step to our step count from previous frame
+        app->rgn.cdb.cur_step = app->step_count;
         map_input_frame(&app->stack, &ctxt->feventq);
         simulate(ctxt, app, FIXED_DT);
         app->accum_ns -= FIXED_STEP_NS;
         app->step_anchor_ns += FIXED_STEP_NS;
         ++app->step_count;
-        app->rgn.cdb.cur_step = app->step_count;
         clear_input_events(ctxt);
     }
 
@@ -562,7 +529,7 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
 
     sim_snapshot *ss = get_write_slot(&app->rt);
     build_snapshot_params ssp{
-        .step_count = app->step_count,
+        .step = app->step_count,
         .step_anchor_ns = app->step_anchor_ns,
         .dt = ctxt->time_pts.dt,
         .elapsed = elapsed,

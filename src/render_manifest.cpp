@@ -799,7 +799,7 @@ bool execute_manifest(rmanifest *m)
             p.mv = mv;
             p.fb = fb;
             p.geometry = &m->rndr->geometry;
-            p.materials = &m->rndr->materials;
+            p.materials = &m->rndr->materials.items;
             p.plines = &m->rndr->pline_cache;
             p.geom_gp = is_valid(gsg) ? &m->rndr->geom_groups[gsg] : nullptr;
             p.desc_info = &m->rndr->desc_info;
@@ -891,12 +891,12 @@ void update_transform_data(rmanifest *m, idx_t transform, const void *transform_
     memcpy(dst, transform_data, blocksz);
 }
 
-void update_material_data(rmanifest *m, rmaterial_handle mh, const void *data)
+void update_material_data(rmanifest *, rmaterial_handle, const void *)
 {
-    auto minfo = get_slot_item(m->rndr->materials, mh);
-    sizet blocksz = m->rndr->desc_info.material_ssbo.chunk_size;
-    void *dst = vkr_get_chunk_ptr(&m->rndr->desc_info.material_ssbo, minfo->mat_ssbo, m->fif);
-    memcpy(dst, data, blocksz);
+    // auto minfo = get_slot_item(m->rndr->materials.items, mh);
+    // sizet blocksz = m->rndr->desc_info.material_ssbo.chunk_size;
+    // void *dst = vkr_get_chunk_ptr(&m->rndr->desc_info.material_ssbo, mh.sid.si, m->fif);
+    // memcpy(dst, data, blocksz);
 }
 
 idx_t push_pass(rmanifest *m, const mpass_params &p)
@@ -968,7 +968,7 @@ u32 push_draw(rmanifest *m, const mdraw_params &dp)
 {
     u32 push_cnt{0};
     rtechnique_info *tptr = get_slot_item(&m->rndr->techniques, dp.tech);
-    rmaterial_info *mptr = get_slot_item(&m->rndr->materials, dp.mat);
+    rmaterial_info *mptr = get_slot_item(&m->rndr->materials.items, dp.mat);
     rgeom_info *gptr = get_slot_item(&m->rndr->geometry, dp.geom);
 
     // Any of these can come back dead - the create hands the handle to the caller before the render thread has

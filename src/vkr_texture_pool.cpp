@@ -375,7 +375,7 @@ b8 vkr_upload_to_texture_slots(vkr_texture_pool *pool,
     arr_terminate(&regions);
 
     transition_ranges_to_intent(pool, cmd_buf, ranges.data, ranges.size, VKR_TEXTURE_POOL_LAYOUT_SHADER_READ);
-
+    
     arr_terminate(&ranges);
     return true;
 }

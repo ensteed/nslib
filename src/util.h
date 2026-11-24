@@ -40,6 +40,13 @@ inline size_t align_up(size_t block, size_t alignment)
     return ((block + alignment - 1) / alignment) * alignment;
 }
 
+template<typename T = u64>
+u32 bitset_entry_count(u32 total_bits)
+{
+    constexpr u32 bits_per_entry = sizeof(T) * 8;
+    return (total_bits + bits_per_entry - 1) / bits_per_entry;
+}
+
 pup_func_tt(key_val_pair)
 {
     pup_member(key);

@@ -70,7 +70,7 @@ intern bool render_one_frame(render_thread *rt)
 
     frame_ubo_data fd{.sim_elapsed = ss->elapsed,
                       .sim_dt = ss->dt,
-                      .sim_frame_count = ss->step_count,
+                      .sim_frame_count = ss->step + 1,
                       .render_elapsed = 0.0,
                       .render_dt = 0.0f,
                       .render_frame_count = rt->cfg.rndr->finished_frames + 1};
@@ -169,7 +169,7 @@ bool submit_render_frame(render_thread *rt)
     if (!test_flags(prev, FRESH_BIT)) {
         rt->confirmed_step = rt->published_step;
     }
-    rt->published_step = rfp->step_count;
+    rt->published_step = rfp->step;
     rt->tb.write_idx = prev & ~FRESH_BIT;
     auto next_rfp = get_write_slot(rt);
     reset_arena(&next_rfp->arena);
