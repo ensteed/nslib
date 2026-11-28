@@ -532,7 +532,6 @@ struct vkr_cfg
     vkr_arenas_cfg g_arena_cfg{};
     vkr_arenas_cfg fif_t_arena_cfg{};
     s32 log_verbosity;
-    void *window;
     VkInstanceCreateFlags inst_create_flags;
     vkr_log_info_flags li_flags{VKR_LOG_INFO_ALL};
 
@@ -672,7 +671,7 @@ s32 vkr_init_semaphore(VkSemaphore *hndl, VkSemaphoreCreateFlags flags, vkr_cont
 void vkr_terminate_semaphore(VkSemaphore hndl, vkr_context *vk);
 
 // The device should be created before calling this
-s32 vkr_init_swapchain(vkr_swapchain *sw_info, vkr_context *vk);
+s32 vkr_init_swapchain(vkr_swapchain *sw_info, vkr_context *vk, const svec2 &window_pixel_size);
 void vkr_terminate_swapchain(vkr_swapchain *sw_info, vkr_context *vk);
 
 void vkr_init_pdevice_swapchain_support(vkr_pdevice_swapchain_support *ssup, mem_arena *arena);
@@ -681,6 +680,7 @@ void vkr_terminate_pdevice_swapchain_support(vkr_pdevice_swapchain_support *ssup
 
 s32 vkr_init_device(vkr_device *dev,
                     vkr_context *vk,
+                    const svec2 &window_pixel_size,
                     const char *const *layers,
                     u32 layer_count,
                     const char *const *device_extensions,
@@ -688,13 +688,13 @@ s32 vkr_init_device(vkr_device *dev,
 void vkr_terminate_device(vkr_device *dev, vkr_context *vk);
 
 // Initialize surface in the vk_context from the window - the instance must have been created already
-s32 vkr_init_surface(vkr_context *vk, VkSurfaceKHR *surface);
+s32 vkr_init_surface(vkr_context *vk, VkSurfaceKHR *surface, void *window);
 void vkr_terminate_surface(vkr_context *vk, VkSurfaceKHR surface);
 
 s32 vkr_init_instance(vkr_context *vk, vkr_instance *inst);
 void vkr_terminate_instance(vkr_context *vk, vkr_instance *inst);
 
-s32 vkr_init(const vkr_cfg *cfg, vkr_context *vk);
+int vkr_init(const vkr_cfg *cfg, vkr_context *vk, const svec2 &initial_window_dims, void *window);
 void vkr_terminate(vkr_context *vk);
 
 // Must be called by each thread before it issues any Vulkan work.

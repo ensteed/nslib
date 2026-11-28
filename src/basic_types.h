@@ -56,7 +56,7 @@
 
 #define asrt_log(expr)                                                                                                                     \
     do {                                                                                                                                   \
-        b8 asrt_ok = (expr);                                                                                                              \
+        b8 asrt_ok = (expr);                                                                                                               \
         asrt(asrt_ok);                                                                                                                     \
         if (asrt_ok) {                                                                                                                     \
             ilog("asrt ok: %s", #expr);                                                                                                    \
@@ -109,6 +109,13 @@ inline constexpr const u64 INVALID_ID = ~(0UL);
 inline constexpr const sizet INVALID_SIZET_IDX = ~(0UL);
 inline constexpr const idx_t INVALID_IDX = ~(0U);
 inline constexpr const u8 INVALID_U8_IDX = ~((u8)0U);
+
+template<typename T>
+struct array_view
+{
+    const T *items;
+    sizet count;
+};
 
 #if defined(PLATFORM_APPLE_MACOS)
 inline bool is_valid(u64 v)

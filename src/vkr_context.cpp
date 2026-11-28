@@ -625,6 +625,7 @@ vkr_queue_families vkr_get_queue_families(vkr_context *vk, VkPhysicalDevice pdev
 
 int vkr_init_device(vkr_device *dev,
                     vkr_context *vk,
+                    const svec2 &window_pixel_size,
                     const char *const *layers,
                     u32 layer_count,
                     const char *const *device_extensions,
@@ -745,7 +746,7 @@ int vkr_init_device(vkr_device *dev,
         }
     }
 
-    err = vkr_init_swapchain(&dev->swapchain, vk);
+    err = vkr_init_swapchain(&dev->swapchain, vk, window_pixel_size);
     if (err != err_code::VKR_NO_ERROR) {
         return err;
     }
@@ -895,7 +896,7 @@ void vkr_fill_pdevice_swapchain_support(VkPhysicalDevice pdevice, VkSurfaceKHR s
     vkGetPhysicalDeviceSurfacePresentModesKHR(pdevice, surface, &present_mode_count, ssup->present_modes.data);
 }
 
-int vkr_init_swapchain(vkr_swapchain *sw_info, vkr_context *vk)
+int vkr_init_swapchain(vkr_swapchain *sw_info, vkr_context *vk, const svec2 &window_pixel_size)
 {
     ilog("Setting up swapchain");
     arr_init(&sw_info->image_views, &vk->arenas.t_arenas[g_vk_thread_idx].persistent_arena);
@@ -960,11 +961,10 @@ int vkr_init_swapchain(vkr_swapchain *sw_info, vkr_context *vk)
     // will be uint max to say basically, choose whatever you want.. so in that case we choose based on the window
     swap_create.imageExtent = swap_support.capabilities.currentExtent;
     if (swap_create.imageExtent.width == UINT_MAX || swap_create.imageExtent.height == UINT_MAX) {
-        uvec2 cur_win_sz = get_window_pixel_size(vk->cfg.window);
-        swap_create.imageExtent.width =
-            std::clamp(cur_win_sz.w, swap_support.capabilities.minImageExtent.width, swap_support.capabilities.maxImageExtent.width);
-        swap_create.imageExtent.height =
-            std::clamp(cur_win_sz.h, swap_support.capabilities.minImageExtent.height, swap_support.capabilities.maxImageExtent.height);
+        swap_create.imageExtent.width = std::clamp(
+            (u32)window_pixel_size.w, swap_support.capabilities.minImageExtent.width, swap_support.capabilities.maxImageExtent.width);
+        swap_create.imageExtent.height = std::clamp(
+            (u32)window_pixel_size.h, swap_support.capabilities.minImageExtent.height, swap_support.capabilities.maxImageExtent.height);
     }
 
     ilog("Should be setting extent to {%d %d} (min {%d %d} max {%d %d})",
@@ -1727,11 +1727,11 @@ void vkr_terminate_semaphore(VkSemaphore hndl, vkr_context *vk)
 }
 
 // Initialize surface in the vk_context from the window - the instance must have been created already
-int vkr_init_surface(vkr_context *vk, VkSurfaceKHR *surface)
+int vkr_init_surface(vkr_context *vk, VkSurfaceKHR *surface, void *window)
 {
-    asrt(vk->cfg.window);
+    asrt(window);
     // Create surface
-    bool ret = SDL_Vulkan_CreateSurface((SDL_Window *)vk->cfg.window, vk->inst.hndl, &vk->arenas.alloc_cbs, surface);
+    bool ret = SDL_Vulkan_CreateSurface((SDL_Window *)window, vk->inst.hndl, &vk->arenas.alloc_cbs, surface);
     if (!ret) {
         log_any_sdl_error("Failed to create surface");
         return err_code::VKR_CREATE_SURFACE_FAIL;
@@ -1750,7 +1750,7 @@ void vkr_register_vk_thread(vk_arenas *arenas, u8 thread_idx)
     g_vk_thread_idx = thread_idx;
 }
 
-int vkr_init(const vkr_cfg *cfg, vkr_context *vk)
+int vkr_init(const vkr_cfg *cfg, vkr_context *vk, const svec2 &initial_window_dims, void *window)
 {
     ilog("Initializing vulkan");
     asrt(cfg);
@@ -1772,8 +1772,8 @@ int vkr_init(const vkr_cfg *cfg, vkr_context *vk)
         return code;
     }
 
-    if (cfg->window) {
-        code = vkr_init_surface(vk, &vk->inst.surface);
+    if (window) {
+        code = vkr_init_surface(vk, &vk->inst.surface, window);
         if (code != err_code::VKR_NO_ERROR) {
             vkr_terminate(vk);
             return code;
@@ -1793,7 +1793,7 @@ int vkr_init(const vkr_cfg *cfg, vkr_context *vk)
                                     cfg->device_extension_count,
                                     &vk->arenas,
                                     test_flags(cfg->li_flags, VKR_LOG_INFO_AVAILABLE_DEVICE_EXT_BIT));
-    code = vkr_init_device(&vk->inst.device, vk, nullptr, 0, cfg->device_extension_names, cfg->device_extension_count);
+    code = vkr_init_device(&vk->inst.device, vk, initial_window_dims, nullptr, 0, cfg->device_extension_names, cfg->device_extension_count);
     if (code != err_code::VKR_NO_ERROR) {
 
         vkr_terminate(vk);

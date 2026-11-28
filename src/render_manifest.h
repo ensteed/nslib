@@ -285,6 +285,7 @@ struct mview_params
 };
 
 struct render_job_cb_params;
+struct platform_snapshot;
 using render_job_cb = void(const render_job_cb_params &, void *user);
 
 struct mrender_job
@@ -327,6 +328,7 @@ struct rmanifest
     array<mpass> passes;
     array<mview> views;
     array<mrender_job> jobs;
+    const platform_snapshot *pf_ss;
 };
 
 struct create_rmanifest_params
@@ -349,7 +351,7 @@ struct manifest_max_counts
 };
 
 // Draw funcs
-#if defined USE_IMGUI
+#ifdef USE_IMGUI
 void draw_imgui(const render_job_cb_params &, void *);
 #endif
 void draw_geometry(const render_job_cb_params &, void *);

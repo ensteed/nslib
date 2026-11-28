@@ -4,7 +4,7 @@
 
 namespace nslib
 {
-    
+
 struct drawable_ss_update
 {
     rdrawable_handle hndl;
@@ -14,7 +14,10 @@ struct drawable_ss_update
 struct transform_ss_update
 {
     rtransform_handle hndl;
-    transform_trs trs;
+    transform_trs prev;
+    transform_trs cur;
+    // Which simulation step was this transform updated on
+    u32 step;
 };
 
 struct viewport_ss_entry_pass
@@ -39,9 +42,6 @@ struct sim_snapshot
     mem_arena arena;
     u32 step;
     s64 step_anchor_ns;
-    f64 elapsed;
-    f32 dt;
-    void *imgui_data;
 
     drawable_ss_update *draw_updates;
     u32 draw_update_count;
@@ -53,5 +53,21 @@ struct sim_snapshot
     u32 viewport_ss_count;
 };
 
-void build_manifest(rmanifest *m, const sim_snapshot &ss);
+struct platform_snapshot
+{
+    mem_arena arena;
+
+    u32 frame;
+    f64 elapsed;
+    f32 dt;
+    svec2 window_pixel_size;
+#ifdef USE_IMGUI
+    void *imgui_data;
+#endif
+};
+
+void build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapshot &pf_ss);
+void apply_sim_snapshot(renderer *r, const sim_snapshot &ss);
+void apply_platform_snapshot(renderer *r, const platform_snapshot &ss);
+
 } // namespace nslib

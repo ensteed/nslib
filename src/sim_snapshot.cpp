@@ -25,8 +25,9 @@ void enqueue_draws(rmanifest *m)
     }
 }
 
-void build_manifest(rmanifest *m, const sim_snapshot &ss)
+void build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapshot &pf_ss)
 {
+    m->pf_ss = &pf_ss;
     for (u32 view_i = 0; view_i < ss.viewport_ss_count; ++view_i) {
         auto cur_v = &ss.viewports[view_i];
         idx_t mview_i = push_view(m, {.vdata = cur_v->vdata, .view_sdata = &cur_v->sdata});
@@ -56,6 +57,19 @@ void build_manifest(rmanifest *m, const sim_snapshot &ss)
         }
     }
     enqueue_draws(m);
+}
+
+void apply_sim_snapshot(renderer *m, const sim_snapshot &ss)
+{
+    ilog("apply sim snapshot");
+}
+
+void apply_platform_snapshot(renderer *r, const platform_snapshot &ss)
+{
+    if (r->window_pixel_size != ss.window_pixel_size) {
+        set_flags(r->flags, RENDERER_FLAG_WINDOW_RESIZED);
+        r->window_pixel_size = ss.window_pixel_size;
+    }
 }
 
 } // namespace nslib

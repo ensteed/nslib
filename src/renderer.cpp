@@ -51,15 +51,21 @@ intern constexpr const char *DEVICE_EXTENSIONS[] = {
 #endif
 
 intern VkPipelineLayout G_FRAME_PL_LAYOUT{};
+intern mutex IMGUI_MEM_MUTEX{};
 
 intern void imgui_mem_free(void *ptr, void *usr)
 {
+    lock_mutex(&IMGUI_MEM_MUTEX);
     mem_free(ptr, (mem_arena *)usr);
+    unlock_mutex(&IMGUI_MEM_MUTEX);
 }
 
 intern void *imgui_mem_alloc(sizet sz, void *usr)
 {
-    return mem_alloc(sz, (mem_arena *)usr, SIMD_MIN_ALIGNMENT);
+    lock_mutex(&IMGUI_MEM_MUTEX);
+    auto ret = mem_alloc(sz, (mem_arena *)usr, SIMD_MIN_ALIGNMENT);
+    unlock_mutex(&IMGUI_MEM_MUTEX);
+    return ret;
 }
 
 intern void check_vk_result(VkResult result)
@@ -829,9 +835,7 @@ intern void handle_window_resize(renderer *rndr)
     vkr_device_wait_idle(dev);
     terminate_swapchain_framebuffers(rndr);
     vkr_terminate_swapchain(&dev->swapchain, &rndr->vk);
-    vkr_terminate_surface(&rndr->vk, rndr->vk.inst.surface);
-    vkr_init_surface(&rndr->vk, &rndr->vk.inst.surface);
-    vkr_init_swapchain(&dev->swapchain, &rndr->vk);
+    asrt(vkr_init_swapchain(&dev->swapchain, &rndr->vk, rndr->window_pixel_size) == err_code::VKR_NO_ERROR);
 
     for (auto rt_iter = slot_pool_begin(&rndr->rtargets.textures); is_valid(rt_iter);
          rt_iter = slot_pool_next(&rndr->rtargets.textures, rt_iter)) {
@@ -866,21 +870,22 @@ intern void handle_window_resize(renderer *rndr)
     }
 }
 
-intern constexpr f32 WINDOW_RESIZE_DEBOUNCE_DURATION = 0.05;
+intern constexpr s64 WINDOW_RESIZE_DEBOUNCE_NS = 50000000;
 
-intern bool window_resize_continue_check(renderer *rndr, frame_context *cur_fif)
+intern bool window_resize_continue_check(renderer *rndr)
 {
-    if (window_resized_this_frame(rndr->vk.cfg.window)) {
-        cur_fif->swapchain_resize = WINDOW_RESIZE_DEBOUNCE_DURATION;
+    if (test_flags(rndr->flags, RENDERER_FLAG_WINDOW_RESIZED)) {
+        rndr->swapchain_resize_deadline = ptimer_elapsed_dt(&rndr->pt) + WINDOW_RESIZE_DEBOUNCE_NS;
+        unset_flags(rndr->flags, RENDERER_FLAG_WINDOW_RESIZED);
+        // Save ourselves a ptimer_elapsed_call here.. yay im so awesome
+        return false;
     }
-
-    if (cur_fif->swapchain_resize > 0.0f) {
-        cur_fif->swapchain_resize -= rndr->pt.dt;
-        if (cur_fif->swapchain_resize > 0.0f) {
-            return false;
-        }
+    if (rndr->swapchain_resize_deadline > 0) {
+        if (ptimer_elapsed_dt(&rndr->pt) < rndr->swapchain_resize_deadline) return false;
+        // If the window is minimized, don't render
+        if (rndr->window_pixel_size.w == 0 || rndr->window_pixel_size.h == 0) return false;
         handle_window_resize(rndr);
-        cur_fif->swapchain_resize = false;
+        rndr->swapchain_resize_deadline = 0;
     }
     return true;
 }
@@ -999,6 +1004,7 @@ intern void process_rtexture_create_event(renderer *rndr, const rproxy_create_rt
 intern void process_rtexture_target_create_event(renderer *rndr, const rproxy_create_rtexture_target_event &ev)
 {
     // const rtexture_target_desc *ci = &ev.desc;
+    auto dev = &rndr->vk.inst.device;
     rtexture_target *item = place_slot(&rndr->rtargets.textures, ev.hndl);
 
     strncpy(item->name, ev.name, SMALL_STR_LEN - 1);
@@ -1010,14 +1016,15 @@ intern void process_rtexture_target_create_event(renderer *rndr, const rproxy_cr
     item->cfg.usage =
         VK_IMAGE_USAGE_SAMPLED_BIT | (is_color ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
     item->cfg.im_create_flags = ev.type > RTARGET_TEXTURE_TYPE_DEPTH ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
-    // Default dims were already resolved to the window size on the sim thread in create_rtexture_target
-    item->cfg.dims = {ev.dims, 1u};
+    item->cfg.dims = test_flags(ev.flags, RTARGET_TEXTURE_FLAG_RESIZE_WITH_WINDOW)
+                         ? uvec3{dev->swapchain.extent.width, dev->swapchain.extent.height, 1u}
+                         : uvec3{ev.dims, 1u};
     item->cfg.mem_usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
     item->cfg.alloc_flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
     item->cfg.array_layers = ev.type > RTARGET_TEXTURE_TYPE_DEPTH ? 6u : 1u;
     item->cfg.priority = 1.0f;
     item->cfg.user_data = item->name;
-    item->cfg.vma_alloc = &rndr->vk.inst.device.vma_alloc;
+    item->cfg.vma_alloc = &dev->vma_alloc;
 
     item->iv_cfg.view_type = ev.type > RTARGET_TEXTURE_TYPE_DEPTH ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;
     item->iv_cfg.srange.baseArrayLayer = 0;
@@ -1078,8 +1085,8 @@ intern void process_rshader_create_event(renderer *rndr, const rproxy_create_rsh
     }
 }
 
-intern void prepare_materials(renderer *, u8 ) {
-}
+intern void prepare_materials(renderer *, u8)
+{}
 
 intern void process_rmaterial_upsert_event(renderer *rndr, const rproxy_upsert_rmaterial_event &ev)
 {
@@ -1090,7 +1097,7 @@ intern void process_rmaterial_upsert_event(renderer *rndr, const rproxy_upsert_r
     mat->dstate = ev.dstate;
     mat->override_mask = ev.override_mask;
     // for (u8 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
-    //     rndr->materials.dirty[i] |= 
+    //     rndr->materials.dirty[i] |=
     // }
 
     // mat->fif_mask = (1 << MAX_FRAMES_IN_FLIGHT) - 1;
@@ -1490,8 +1497,6 @@ intern void record_pending_geom_upload(renderer *rndr, VkCommandBuffer cmd_buf, 
 
 u8 begin_render_frame(renderer *rndr)
 {
-    PROFILE_SCOPE("begin_render_frame");
-    ptimer_split(&rndr->pt);
     auto dev = &rndr->vk.inst.device;
 
     // Update finished frames which is used to get the current frame
@@ -1502,7 +1507,7 @@ u8 begin_render_frame(renderer *rndr)
     process_frame_proxy_events(rndr, fif);
 
     // Window resize
-    if (!window_resize_continue_check(rndr, cur_fif)) {
+    if (!window_resize_continue_check(rndr)) {
         return INVALID_U8_IDX;
     }
 
@@ -1531,10 +1536,13 @@ u8 begin_render_frame(renderer *rndr)
     // wouldn't work because the queue submit would never fire as it depends on this image available semaphore.
     // At least.. i think?
     if (vk_res == VK_ERROR_OUT_OF_DATE_KHR) {
-        cur_fif->swapchain_resize = WINDOW_RESIZE_DEBOUNCE_DURATION;
+        rndr->swapchain_resize_deadline = ptimer_elapsed_dt(&rndr->pt) + WINDOW_RESIZE_DEBOUNCE_NS;
         return INVALID_U8_IDX;
     }
     asrt(vk_res == VK_SUCCESS || vk_res == VK_SUBOPTIMAL_KHR);
+
+    // Split now that we have no more early returns
+    ptimer_split(&rndr->pt);
 
     // Reset command pool
     for (u32 ti = 0; ti < cur_fif->thread_pools.size; ++ti) {
@@ -1570,7 +1578,6 @@ u8 begin_render_frame(renderer *rndr)
 
 bool end_render_frame(rmanifest *m)
 {
-    PROFILE_SCOPE("end_render_frame");
     asrt(m);
     auto dev = &m->rndr->vk.inst.device;
     auto *cur_frame = &m->rndr->fifs[m->fif];
@@ -1619,7 +1626,10 @@ bool end_render_frame(rmanifest *m)
     // This purely helps with smoothness - it works fine without recreating the swapchain here and instead doing it on
     // the next frame, but it seems to resize more smoothly doing it here
     if (vk_res == VK_ERROR_OUT_OF_DATE_KHR || vk_res == VK_SUBOPTIMAL_KHR) {
-        cur_frame->swapchain_resize = WINDOW_RESIZE_DEBOUNCE_DURATION;
+        m->rndr->swapchain_resize_deadline = ptimer_elapsed_dt(&m->rndr->pt) + WINDOW_RESIZE_DEBOUNCE_NS;
+        if (vk_res == VK_SUBOPTIMAL_KHR) {
+            ++m->rndr->finished_frames;
+        }
     }
     else {
         asrt(vk_res == VK_SUCCESS);
@@ -1980,7 +1990,10 @@ rtexture_target_handle create_rtexture_target(renderer *rndr, const rtexture_tar
     rproxy_create_rtexture_target_event ev{};
     ev.hndl = hndl;
     strncpy(ev.name, ci.name, SMALL_STR_LEN - 1);
-    ev.dims = (ci.dims == svec2{}) ? get_window_pixel_size(rndr->vk.cfg.window) : ci.dims;
+    if (!test_flags(ci.flags, RTARGET_TEXTURE_FLAG_RESIZE_WITH_WINDOW)) {
+        asrt(ci.dims != svec2{});
+    }
+    ev.dims = ci.dims;
     ev.flags = ci.flags;
     ev.format = ci.format;
     ev.type = ci.type;
@@ -2141,9 +2154,10 @@ rbuffer_target_handle find_rbuffer_target(renderer *rndr, rid id)
 }
 
 #ifdef USE_IMGUI
-void init_imgui(renderer *rndr, const rbp_pass &pass)
+void init_imgui(renderer *rndr, const rbp_pass &pass, void *window)
 {
     auto dev = &rndr->vk.inst.device;
+    init_mutex(&IMGUI_MEM_MUTEX);
     // 263 KB seems to be about the min required - we'll give it a MB
     init_free_list_arena(&rndr->imgui.fl, MB_SIZE, &rndr->arenas.free_list, "imgui");
 
@@ -2155,7 +2169,7 @@ void init_imgui(renderer *rndr, const rbp_pass &pass)
     rndr->imgui.ctxt = ImGui::CreateContext();
     ImGui::StyleColorsDark();
     auto &io = ImGui::GetIO();
-    io.FontGlobalScale = get_window_display_scale(rndr->vk.cfg.window);
+    io.FontGlobalScale = get_window_display_scale(window);
 
     vkr_desc_cfg cfg{};
     cfg.max_sets = 1;
@@ -2165,7 +2179,7 @@ void init_imgui(renderer *rndr, const rbp_pass &pass)
         wlog("Could not create imgui descriptor pool");
     }
 
-    ImGui_ImplSDL3_InitForVulkan((SDL_Window *)rndr->vk.cfg.window);
+    ImGui_ImplSDL3_InitForVulkan((SDL_Window *)window);
 
     ImGui_ImplVulkan_InitInfo init_info = {};
     init_info.ApiVersion = VKR_API_VERSION;
@@ -2205,7 +2219,7 @@ void init_imgui(renderer *rndr, const rbp_pass &pass)
         return false;
     };
 
-    set_platform_sdl_event_hook(rndr->vk.cfg.window, {.cb = sdl_event_func});
+    set_platform_sdl_event_hook(window, {.cb = sdl_event_func});
 }
 
 void terminate_imgui(renderer *rndr)
@@ -2217,6 +2231,7 @@ void terminate_imgui(renderer *rndr)
         ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext(rndr->imgui.ctxt);
         terminate_arena(&rndr->imgui.fl);
+        terminate_mutex(&IMGUI_MEM_MUTEX);
     }
     else {
         ilog("Skipping imgui shutdown as already shut down");
@@ -2233,6 +2248,7 @@ bool init_renderer(renderer *rndr, const renderer_cfg &p)
 
     vkr_arenas_cfg g_cfg = {.persistant_sz = 200 * MB_SIZE, .command_sz = 2 * MB_SIZE};
     vkr_arenas_cfg per_fift_cfg = {.persistant_sz = 10 * MB_SIZE, .command_sz = 2 * MB_SIZE};
+    rndr->window_pixel_size = get_window_pixel_size(p.win_hndl);
     // Vulkan
     vkr_cfg vkii{.app_name = "rdev",
                  .vi{1, 0, 0},
@@ -2241,7 +2257,6 @@ bool init_renderer(renderer *rndr, const renderer_cfg &p)
                  .g_arena_cfg = g_cfg,
                  .fif_t_arena_cfg = per_fift_cfg,
                  .log_verbosity = LOG_DEBUG,
-                 .window = p.win_hndl,
                  .inst_create_flags = INST_CREATE_FLAGS,
                  .li_flags = VKR_LOG_INFO_NONE,
                  .extra_instance_extension_names = ADDITIONAL_INST_EXTENSIONS,
@@ -2250,7 +2265,7 @@ bool init_renderer(renderer *rndr, const renderer_cfg &p)
                  .device_extension_count = ARR_SIZE(DEVICE_EXTENSIONS),
                  .validation_layer_names = VALIDATION_LAYERS,
                  .validation_layer_count = VALIDATION_LAYER_COUNT};
-    s32 result = vkr_init(&vkii, &rndr->vk);
+    s32 result = vkr_init(&vkii, &rndr->vk, rndr->window_pixel_size, p.win_hndl);
     if (result != err_code::VKR_NO_ERROR) {
         return false;
     }
@@ -2289,8 +2304,8 @@ bool init_renderer(renderer *rndr, const renderer_cfg &p)
     // Descriptor set layouts
     if (!init_global_descriptor_info(rndr, p.desc, p.mcounts, p.acounts)) return false;
 
-    // Start timeer
-    ptimer_restart(&rndr->pt);
+    // Copy timer so it starts the same as platform thread timer
+    rndr->pt = *p.pform_timer;
 
     // Setup our indice and vert buffer sbuffer
     return true;

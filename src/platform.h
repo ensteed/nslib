@@ -5,7 +5,6 @@
 #include "containers/array.h"
 #include "util.h"
 #include "logging.h"
-#include "profiling.h"
 
 namespace nslib
 {
@@ -303,7 +302,7 @@ struct platform_ctxt
     profiling_context profiling_contexts[PROFILE_CONTEXT_COUNT];
 #endif
     mem_arena_group arenas{};
-    int finished_frames{0};
+    u32 finished_frames{0};
     char **argv{};
     bool running{false};
     int argc;
@@ -433,5 +432,9 @@ sizet write_file(const char *fname,
 sizet write_file(const char *fname, const char *mode, const byte_array *data, sizet byte_offset = 0, platform_file_err_desc *err = nullptr);
 
 sizet write_file(const char *fname, const byte_array *data, sizet byte_offset = 0, platform_file_err_desc *err = nullptr);
+
+u32 ctz(u32 x);
+u32 ctz(u64 x);
+void sleep_ns(s64 l);
 
 } // namespace nslib

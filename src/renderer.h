@@ -1,5 +1,4 @@
 #pragma once
-
 #include "containers/spsc_queue.h"
 #include "math/matrix4.h"
 #include "profile_timer.h"
@@ -30,6 +29,12 @@ enum rdraw_state_override_flag
          RDRAW_STATE_OVERRIDE_FLAG_STENCIL_OP_BACK | RDRAW_STATE_OVERRIDE_FLAG_BLEND_CONSTANTS | RDRAW_STATE_OVERRIDE_FLAG_DEPTH_BIAS),
 };
 using rdraw_state_override_flags = u8;
+
+enum renderer_flags
+{
+    RENDERER_FLAG_NONE = 0,
+    RENDERER_FLAG_WINDOW_RESIZED = make_flag(0),
+};
 
 template<typename T>
 struct gpu_resource_entry
@@ -292,10 +297,6 @@ struct frame_context
     // Synchronization
     VkFence in_flight;
     VkSemaphore image_avail;
-
-    // We use this as a debounce. A resize event set's the time to the debounce time, and we only actually resize the
-    // swapchain once that is <= 0.0f
-    f32 swapchain_resize;
 };
 
 struct stream_buffer_entry
@@ -821,15 +822,11 @@ struct renderer
     imgui_ctxt imgui{};
 #endif
 
-    // Stored on reset render frame - used in subsequent frame calls to get the current frame
-    u32 finished_frames{0};
-
     // Render blueprints
     hmap<rid, rblueprint_handle> blueprint_id_map{};
     slot_pool<rblueprint> blueprints{};
 
     rresource_target_registry rtargets{};
-    profile_timepoints pt{};
 
     // Sim thread pushes, render thread pops (see process_frame_proxy_events)
     rproxy_event_queues proxy_events{};
@@ -837,6 +834,16 @@ struct renderer
     // Each rupload type gets its own array so we don't have to worry about size
     static_array<rupload_op, MAX_UPLOADS_PER_FRAME> pending_uploads[RUPLOAD_OP_TYPE_COUNT];
     static_array<deferred_free, MAX_DEFERRED_FREES_PER_FRAME> deferred_frees[MAX_FRAMES_IN_FLIGHT];
+
+    // Stored on reset render frame - used in subsequent frame calls to get the current frame
+    u32 finished_frames{0};
+    profile_timepoints pt{};
+    u32 flags;
+    svec2 window_pixel_size;
+
+    // We use this as a debounce. We set the deadline to now + WINDOW_RESIZE_DEBOUNCE_NS and won't do another resize
+    // within that window
+    s64 swapchain_resize_deadline;
 };
 
 struct sbuffer_cfg
@@ -884,6 +891,9 @@ struct renderer_cfg
     rproxy_asset_max_counts acounts;
     manifest_max_counts mcounts;
     u32 texture_pool_count;
+    // We need to pass this in so that the platform and renderer start at the same time basis which is required for
+    // interpolation to work correctly
+    const profile_timepoints *pform_timer;
     const rtexture_pool_cfg *texture_pool_cfgs;
 };
 
@@ -987,7 +997,7 @@ u8 begin_render_frame(renderer *rndr);
 bool end_render_frame(rmanifest *m);
 
 // These are called before thread creation
-void init_imgui(renderer *rndr, const rbp_pass &pass);
+void init_imgui(renderer *rndr, const rbp_pass &pass, void *window);
 void terminate_imgui(renderer *rndr);
 bool init_renderer(renderer *rndr, const renderer_cfg &p);
 void terminate_renderer(renderer *rndr);

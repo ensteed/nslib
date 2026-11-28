@@ -1,53 +1,12 @@
-#include "platform.h"
-#include "renderer.h"
 #include "vkr_utils.h"
-#include "render_manifest.h"
-
+#include "render_manifest_draw_params.h"
 #ifdef USE_IMGUI
     #include "imgui/imgui.h"
-    #include "imgui/imgui_impl_sdl3.h"
     #include "imgui/imgui_impl_vulkan.h"
 #endif
 
 namespace nslib
 {
-
-struct track_rdraw_dyn_state
-{
-    idx_t last_pline{INVALID_IDX};
-    idx_t last_material{INVALID_IDX};
-    rdraw_dyn_state dstate;
-};
-
-struct render_job_cb_params
-{
-    // Manifest pass
-    const mpass *mp;
-    // Manifest view
-    const mview *mv;
-    // Current framebuffer
-    const vkr_framebuffer *fb;
-    // Renderer source data
-    const rgeometry_pool *geometry;
-    const rmaterial_pool *materials;
-    const rpipeline_cache *plines;
-    // Geometry stream group for this pass
-    const geom_stream_group *geom_gp;
-    const global_descriptor_info *desc_info{};
-    // Frame in flight index
-    idx_t fif;
-    // Dynamic state tracked at the job level - each draw function should update this as it goes
-    track_rdraw_dyn_state *dyn_state;
-    // Draw functions for extended dynamic state (needed for rpi has to use extension)
-    const vkr_eds1_fptrs *fns;
-
-    // Job draw calls
-    const array<mdraw_call> *dcs;
-    const array<idx_t> *instanced_dcs;
-    // This job's offset
-    u32 job_instance_offset;
-    u64 cmd_buf;
-};
 
 enum pline_dstate_update_flag
 {
@@ -309,9 +268,10 @@ void draw_geometry(const render_job_cb_params &p, void *)
 }
 
 #if defined USE_IMGUI
-void draw_imgui(const render_job_cb_params &p, void *user)
+void draw_imgui(const render_job_cb_params &p, void *)
 {
-    auto img_data = (ImDrawData *)user;
+    if (!p.pf_ss || !p.pf_ss->imgui_data) return;
+    auto img_data = (ImDrawData *)p.pf_ss->imgui_data;
     ImGui_ImplVulkan_RenderDrawData(img_data, (VkCommandBuffer)p.cmd_buf);
 }
 #endif
@@ -809,6 +769,7 @@ bool execute_manifest(rmanifest *m)
             p.instanced_dcs = &cur_rj->instanced_dcs;
             p.fns = &m->rndr->vk.inst.device.eds1_fns;
             p.job_instance_offset = job_instance_offset;
+            p.pf_ss = m->pf_ss;
             cur_rj->cb(p, cur_rj->cb_user);
         }
         else {

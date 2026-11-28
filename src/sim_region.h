@@ -31,14 +31,13 @@ using ent_id = u32;
     static constexpr const u32 type_id = COMP_TYPE_##type;                                                                                 \
     ent_id entity;                                                                                                                         \
     u64 flags;                                                                                                                             \
-    u32 step_updated;                                                                                                                      \
-    idx_t active_idx{INVALID_IDX}; // If in the active set, this will be the index in to the array
+    u32 step_updated;
 
-#define DEFINE_COMP_TBL_TYPE(comp_name, system_t)                                                                                          \
+#define DEFINE_COMP_TBL_TYPE(comp_name, system_t, system_cfg_t)                                                                            \
     using comp_name##_tbl = comp_table<comp_name, system_t>;                                                                               \
-    inline comp_name##_tbl *add_##comp_name##_tbl(comp_db *cdb, sizet initial_capacity = 64)                                               \
+    inline comp_name##_tbl *add_##comp_name##_tbl(comp_db *cdb, sizet initial_capacity = 64, const system_cfg_t &sys_cfg = {})             \
     {                                                                                                                                      \
-        return add_comp_tbl<comp_name, system_t>(cdb, initial_capacity);                                                                   \
+        return add_comp_tbl<comp_name, system_t>(cdb, initial_capacity, sys_cfg);                                                          \
     }                                                                                                                                      \
     inline comp_name##_tbl *get_##comp_name##_tbl(comp_db *cdb)                                                                            \
     {                                                                                                                                      \
@@ -109,20 +108,29 @@ using ent_id = u32;
     pup_member(entity);                                                                                                                    \
     pup_member(flags)
 
+struct tf_heirarchy
+{
+    idx_t parent{INVALID_IDX};
+    idx_t first_child{INVALID_IDX};
+    idx_t next_sibling{INVALID_IDX};
+    idx_t prev_sibling{INVALID_IDX};
+};
+
 struct transform
 {
     COMP(TRANSFORM)
-    transform_trs trs;
+    transform_trs local;
+    transform_trs world;
+    transform_trs prev_world;
     rtransform_handle rhndl;
+    tf_heirarchy h;
 };
 
 struct transform_system
 {
+    array<u64> render_dirty;
     // Nothing here yet
 };
-
-void init_comp_system(transform_system *sys, mem_arena *arena, sizet initial_capacity);
-void terminate_comp_system(transform_system *sys);
 
 struct material_subgeom_mapping
 {
@@ -179,15 +187,6 @@ pup_func(camera)
     pup_enum_member(camera_proj_type, u8, ptype);
     pup_enum_member(camera_fov_type, u8, fov_type);
 }
-
-struct comp_active_set
-{
-    array<idx_t> items;
-    // A pointer to the simulation step variable. If null, items won't be placed in the active set on updating.
-    // Basically mark_comp_updated just immediately returns false. When using comp_table with a comp_db, add_comp_tbl
-    // will set this to point at the comp_db's current step.
-    const u32 *cur_step;
-};
 
 enum view_target_type
 {
@@ -256,6 +255,12 @@ pup_func(scene_viewport)
     pup_member(passes);
 }
 
+struct comp_sim_tracking
+{
+    array<u64> dirty;
+    const u32 *cur_step;
+};
+
 template<typename T, typename SysData>
 struct comp_table
 {
@@ -265,7 +270,7 @@ struct comp_table
     SysData sys;
     array<T> entries;
     hmap<ent_id, sizet> entc_hm;
-    comp_active_set aset;
+    comp_sim_tracking st;
 };
 
 struct comp_table_cfg
@@ -297,7 +302,7 @@ struct entity
     comp_db *cdb;
 };
 
-struct null_system_type
+struct null_type
 {};
 
 struct sim_region
@@ -308,8 +313,8 @@ struct sim_region
     ent_id last_id{};
 };
 
-template<typename TableType>
-void init_comp_system(const TableType *tbl, typename TableType::SysType *system)
+template<typename TableType, typename SysConfig>
+void init_comp_system(const TableType *tbl, typename TableType::SysType *sys, const SysConfig &sys_cfg)
 {
     // Do nothing by default
 }
@@ -320,14 +325,26 @@ void terminate_comp_system(const TableType *tbl, typename TableType::SysType *sy
     // Do nothing by default
 }
 
-template<typename T, typename SysData>
-void init_comp_tbl(comp_table<T, SysData> *tbl, const comp_table_cfg &cfg)
+template<typename TableType>
+void comp_added(TableType *tbl, typename TableType::SysType *sys, idx_t comp_i)
+{
+    mark_comp_dirty(tbl, comp_i);
+}
+
+template<typename TableType>
+void comp_removed(TableType *tbl, typename TableType::SysType *sys, idx_t comp_i)
+{
+    // Do nothing by default
+}
+
+template<typename T, typename SysData, typename SysConfig>
+void init_comp_tbl(comp_table<T, SysData> *tbl, const comp_table_cfg &cfg, const SysConfig &sys_cfg)
 {
     arr_init(&tbl->entries, cfg.arena, cfg.start_capacity);
-    arr_init(&tbl->aset.items, cfg.arena, cfg.start_capacity);
+    arr_init(&tbl->st.dirty, cfg.arena, bitset_entry_count(cfg.start_capacity));
     hmap_init(&tbl->entc_hm, cfg.arena);
-    tbl->aset.cur_step = cfg.cur_step;
-    init_comp_system(tbl, &tbl->sys);
+    tbl->st.cur_step = cfg.cur_step;
+    init_comp_system(tbl, &tbl->sys, sys_cfg);
 }
 
 template<typename T, typename SysData>
@@ -335,22 +352,22 @@ void terminate_comp_tbl(comp_table<T, SysData> *tbl)
 {
     terminate_comp_system(tbl, &tbl->sys);
     hmap_terminate(&tbl->entc_hm);
-    arr_terminate(&tbl->aset.items);
     arr_terminate(&tbl->entries);
+    arr_terminate(&tbl->st.dirty);
 }
 
 template<typename T, typename SysData>
 bool remove_comp(comp_db *cdb, ent_id entity);
 
-template<typename T, typename SysData>
-comp_table<T, SysData> *add_comp_tbl(comp_db *cdb, sizet start_capacity = 64)
+template<typename T, typename SysData, typename SysConfig>
+comp_table<T, SysData> *add_comp_tbl(comp_db *cdb, sizet start_capacity, const SysConfig &sys_cfg)
 {
     if ((T::type_id + 1) > cdb->comp_tables.size) {
         arr_resize(&cdb->comp_tables, T::type_id + 1);
     }
     if (!cdb->comp_tables[T::type_id].tbl) {
         auto ctbl = mem_calloc<comp_table<T, SysData>>(1, cdb->comp_tables.arena);
-        init_comp_tbl(ctbl, {.cur_step = &cdb->cur_step, .arena = cdb->comp_tables.arena, .start_capacity = start_capacity});
+        init_comp_tbl(ctbl, {.cur_step = &cdb->cur_step, .arena = cdb->comp_tables.arena, .start_capacity = start_capacity}, sys_cfg);
         cdb->comp_tables[T::type_id].tbl = ctbl;
         cdb->comp_tables[T::type_id].rem_func = remove_comp<T, SysData>;
     }
@@ -408,6 +425,8 @@ idx_t add_comp(comp_table<T, SysData> *ctbl, ent_id entity, const T &copy = {})
     comp->entity = entity;
     // The component's owned containers come out of the same arena as the table that holds it
     init_comp(comp, ctbl->entries.arena);
+    arr_resize(&ctbl->st.dirty, bitset_entry_count(ctbl->entries.size));
+    comp_added(ctbl, &ctbl->sys, cid);
     return cid;
 }
 
@@ -473,12 +492,20 @@ sizet get_comp_ind(const comp_db &cdb, const T &comp)
     return get_comp_ind(get_comp_tbl<T, SysData>(cdb), comp);
 }
 
+// We remove by entity id because if we remove by comp_ind, we would still have to hmap_remove the entity id which is a
+// lookup in that hashmap anyways
 template<typename T, typename SysData>
 bool remove_comp(comp_table<T, SysData> *ctbl, ent_id entity)
 {
     auto fiter = hmap_find(&ctbl->entc_hm, entity);
     if (!fiter) return false;
     if (arr_swap_remove(&ctbl->entries, fiter->val)) {
+        bitset_copy_clear(fiter->val, ctbl->entries.size, ctbl->st.dirty.data);
+        arr_resize(&ctbl->st.dirty, bitset_entry_count(ctbl->entries.size));
+        comp_removed(ctbl, &ctbl->sys, fiter->val);
+
+        // If we didn't just remove the last item, it means we swapped the last item into comp_i and so we need to
+        // update our entity map so that the swapped comp's entity points to its new comp_i.
         if (fiter->val < ctbl->entries.size) {
             hmap_set(&ctbl->entc_hm, ctbl->entries[fiter->val].entity, fiter->val);
         }
@@ -501,23 +528,10 @@ bool remove_comp(entity *ent)
     return remove_comp<T, SysData>(ent->cdb, ent->id);
 }
 
-DEFINE_COMP_TBL_TYPE(transform, transform_system);
-DEFINE_COMP_TBL_TYPE(camera, null_system_type);
-DEFINE_COMP_TBL_TYPE(static_mesh, null_system_type);
-
 template<typename CompTable>
-bool mark_comp_updated(CompTable *tbl, idx_t comp_idx)
+bool mark_comp_dirty(CompTable *tbl, idx_t comp_i)
 {
-    if (!tbl->aset.cur_step) return false;
-    auto comp = &tbl->entries[comp_idx];
-    // Was this the first update during this step
-    bool first_this_step = comp->step_updated != *tbl->aset.cur_step;
-    comp->step_updated = *tbl->aset.cur_step;
-    if (!is_valid(comp->active_idx)) {
-        comp->active_idx = (idx_t)tbl->aset.items.size;
-        arr_push_back(&tbl->aset.items, comp_idx);
-    }
-    return first_this_step;
+    return bitset_set_bit(comp_i, tbl->st.dirty.data);
 }
 
 void init_static_model(static_mesh *sm, mem_arena *arena);
@@ -534,6 +548,17 @@ bool remove_entity(sim_region *reg, entity *ent);
 void init_sim_region(sim_region *reg, mem_arena *arena);
 void terminate_sim_region(sim_region *reg);
 
+DEFINE_COMP_TBL_TYPE(transform, transform_system, null_type);
+DEFINE_COMP_TBL_TYPE(camera, null_type, null_type);
+DEFINE_COMP_TBL_TYPE(static_mesh, null_type, null_type);
+
+void init_comp_system(const transform_tbl *tbl, transform_system *sys, const null_type &);
+void terminate_comp_system(const transform_tbl *tbl, transform_system *sys);
+void comp_added(transform_tbl *tbl, transform_system *sys, idx_t comp_i);
+void comp_removed(transform_tbl *tbl, transform_system *sys, idx_t comp_i);
+
+void mark_transform_dirty(transform_tbl *tbl, idx_t comp);
+
 void set_camera_fov(camera_tbl *tbl, idx_t cam, f32 fov, camera_fov_type ft = CAMERA_FOV_TYPE_VERTICAL);
 void set_camera_near_far(camera_tbl *tbl, idx_t cam, const vec2 &near_far);
 void set_camera_aspect(camera_tbl *tbl, idx_t cam, f32 ar);
@@ -543,7 +568,7 @@ void update_transform_pos(transform_tbl *tbl, idx_t tform, const vec3 &pos);
 void update_transform_orientation(transform_tbl *tbl, idx_t tform, const quat &q);
 void update_transform_scale(transform_tbl *tbl, idx_t tform, const vec3 &s);
 
-transform_trs interpolate_trs(const transform_trs &prev, const transform_trs &current, f32 alpha);
-mat4 build_mat4_from_trs(const transform_trs &trs);
+void calc_world(transform_tbl *tbl, idx_t comp_i);
+void update_world_transforms(transform_tbl *tbl);
 
 } // namespace nslib

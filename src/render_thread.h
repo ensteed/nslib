@@ -6,7 +6,6 @@
 namespace nslib
 {
 
-
 // When the render thread first starts, each frame needs to have an initial owner
 enum render_payload_init_owner_ind
 {
@@ -25,16 +24,24 @@ enum render_thread_mode
 
 // Runs on the render thread. Touch only m, p, and immutable assets - reaching through user
 // to read live sim state works in LOCKSTEP and corrupts in PIPELINED.
-using build_manifest_cb = void (*)(rmanifest *m, const sim_snapshot &ss, void *user);
+using build_manifest_cb = void(rmanifest *m, const sim_snapshot &ss, const platform_snapshot &pf_ss, void *user);
+using apply_sim_snapshot_cb = void(renderer *r, const sim_snapshot &ss, void *user);
+using apply_platform_snapshot_cb = void(renderer *r, const platform_snapshot &ss, void *user);
 
 struct render_thread_cfg
 {
     renderer *rndr; // already initialized
     render_thread_mode mode;
-    sizet frame_payload_arena_size;
-    build_manifest_cb build; // required
-    void *build_user;
+    sizet sim_snapshot_arena_size;
+    sizet platform_snapshot_arena_size;
     s64 fixed_timestep_ns;
+
+    build_manifest_cb *build; // required
+    void *build_user;
+    apply_sim_snapshot_cb *apply_sim_ss; // required
+    void *apply_sim_ss_user;
+    apply_platform_snapshot_cb *apply_pf_ss; // required
+    void *apply_pf_ss_user;
 };
 
 enum render_handoff_state
@@ -44,9 +51,10 @@ enum render_handoff_state
     RENDER_HANDOFF_RENDER_DONE,
 };
 
+template<typename T>
 struct rt_triple_buffer
 {
-    sim_snapshot payloads[RENDER_PAYLOAD_COUNT];
+    T payloads[RENDER_PAYLOAD_COUNT];
 
     // Holds exactly one buffer index.
     // Producer swaps completed write buffer into it.
@@ -69,8 +77,11 @@ struct render_thread
     // Shutdown flag
     atomic_b8 shutdown{false};
 
-    // Shared payloads
-    rt_triple_buffer tb{};
+    // Sim snapshots shared by render/sim
+    rt_triple_buffer<sim_snapshot> sim_ss{};
+
+    // Platform snapshots shared by render/sim
+    rt_triple_buffer<platform_snapshot> pf_ss{};
 
     // Set each time we submit a snapshot to the render thread with the snapshot's step count
     u32 published_step;
@@ -90,10 +101,18 @@ bool init_render_thread(render_thread *rt, mem_arena *upstream, const render_thr
 void terminate_render_thread(render_thread *rt);
 
 // Must be called from the platform thread.
-sim_snapshot *get_write_slot(render_thread *rt);
+sim_snapshot *get_sim_write_slot(render_thread *rt);
 
-// Must be called from the window-owning (platform) thread. Returns false when the frame
+// Must be called from the platform thread.
+platform_snapshot *get_platform_write_slot(render_thread *rt);
+
+// Call this from platform thread before building the snapshot to update the the confirmed step, if we can
+void prepare_sim_step(render_thread *rt);
+
+// Must be called from the window-owning (platform) thread after building the snapshot. Returns false when the frame
 // asked the app to stop. Under PIPELINED this reports the PREVIOUS frame's result.
-bool submit_render_frame(render_thread *rt);
+void submit_sim_step(render_thread *rt);
+
+bool submit_platform_frame(render_thread *rt);
 
 } // namespace nslib

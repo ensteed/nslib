@@ -772,19 +772,17 @@ u32 unregister_transforms(renderer *rndr, transform *const tfs[], u32 count)
     return cnt;
 }
 
-void build_snapshot(sim_snapshot *ss, const build_snapshot_params &ssp)
+void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
 {
-    auto camt = get_camera_tbl(ssp.sr.cdb);
+    auto camt = get_camera_tbl(ssp.sr->cdb);
     ss->step = ssp.step;
     ss->step_anchor_ns = ssp.step_anchor_ns;
-    ss->elapsed = ssp.elapsed;
-    ss->dt = ssp.dt;
 
     // Viewports
-    ss->viewport_ss_count = ssp.vp_count;
+    ss->viewport_ss_count = ssp.vps.count;
     ss->viewports = mem_alloc<viewport_ss_entry>(&ss->arena, ss->viewport_ss_count);
-    for (u32 view_i = 0; view_i < ssp.vp_count; ++view_i) {
-        auto cur_src_v = &ssp.vps[view_i];
+    for (u32 view_i = 0; view_i < ssp.vps.count; ++view_i) {
+        auto cur_src_v = &ssp.vps.items[view_i];
         auto cur_dst_v = &ss->viewports[view_i];
         cur_dst_v->rbp = find_render_blueprint(*ssp.rndr, cur_src_v->bp);
 
@@ -811,10 +809,15 @@ void build_snapshot(sim_snapshot *ss, const build_snapshot_params &ssp)
             auto dst_vp_pass = &cur_dst_v->passes[src_pass_i];
 
             // Default to draw_geometry if no callback is provided for viewport, at least for now
-            auto entry = hmap_find(&ssp.rjob_cbs, src_vp_pass->draw_cb);
-            dst_vp_pass->draw_cb = entry ? entry->val : draw_geometry;
-            // TODO: This should probably be set with callback - need to handle imgui data for example
-            dst_vp_pass->cb_user = nullptr;
+            auto entry = hmap_find(ssp.rjob_cbs, src_vp_pass->draw_cb);
+            dst_vp_pass->draw_cb = entry ? entry->val.render_func : draw_geometry;
+            dst_vp_pass->cb_user = nullptr;            
+            if (entry && entry->val.set_render_user_data) {
+                asrt(entry->val.get_render_user_data_size);
+                dst_vp_pass->cb_user = mem_alloc(entry->val.get_render_user_data_size(entry->val.sim_user_data), &ss->arena);
+                entry->val.set_render_user_data(dst_vp_pass->cb_user, entry->val.sim_user_data);
+            }
+            
             dst_vp_pass->rbpp = src_vp_pass->bp_pass;
             dst_vp_pass->rndr_area = src_vp_pass->render_area;
 
@@ -840,31 +843,32 @@ void build_snapshot(sim_snapshot *ss, const build_snapshot_params &ssp)
     }
 
     // Transform updates
-    auto tf_tbl = get_transform_tbl(ssp.sr.cdb);
-    ss->tf_update_count = tf_tbl->aset.items.size;
+    auto tf_tbl = get_transform_tbl(ssp.sr->cdb);
+    ss->tf_update_count = tf_tbl->entries.size;
     ss->tf_updates = mem_alloc<transform_ss_update>(&ss->arena, ss->tf_update_count);
     for (u32 i = 0; i < ss->tf_update_count; ++i) {
-        auto src_tf = get_transform(*tf_tbl, tf_tbl->aset.items[i]);
+        auto src_tf = &tf_tbl->entries[i];
         auto dst = &ss->tf_updates[i];
-        dst->trs = src_tf->trs;
+        dst->prev = src_tf->prev_world;
+        dst->cur = src_tf->world;
         dst->hndl = src_tf->rhndl;
     }
 
     // Drawable updates
-    auto sm_tbl = get_static_mesh_tbl(ssp.sr.cdb);
-    auto matp = get_material_pool(ssp.cg);
-    auto geoms = get_geometry_pool(ssp.cg);
+    auto sm_tbl = get_static_mesh_tbl(ssp.sr->cdb);
+    auto matp = get_material_pool(*ssp.cg);
+    auto geoms = get_geometry_pool(*ssp.cg);
 
-    ss->draw_update_count = sm_tbl->aset.items.size;
+    ss->draw_update_count = sm_tbl->entries.size;
     ss->draw_updates = mem_alloc<drawable_ss_update>(&ss->arena, ss->draw_update_count);
     for (u32 i = 0; i < ss->draw_update_count; ++i) {
-        auto src_sm = get_static_mesh(*sm_tbl, sm_tbl->aset.items[i]);
+        auto src_sm = &sm_tbl->entries[i];
         auto src_tf_idx = find_transform(*tf_tbl, src_sm->entity);
         auto src_tf = get_transform(*tf_tbl, src_tf_idx);
         auto geom = find_geometry(*geoms, src_sm->geom_id);
 
         if (!is_valid(geom)) {
-            wlog("Static model at idx %u's geometry %s was not found", sm_tbl->aset.items[i], ls(src_sm->geom_id));
+            wlog("Static model at idx %u's geometry %s was not found", i, ls(src_sm->geom_id));
         }
 
         auto dst = &ss->draw_updates[i];
@@ -902,6 +906,14 @@ void build_snapshot(sim_snapshot *ss, const build_snapshot_params &ssp)
             ++dst->d.items.size;
         }
     }
+}
+
+void build_snapshot(platform_snapshot *ss, const build_platform_snapshot_params &ssp)
+{
+    ss->frame = ssp.frame;
+    ss->dt = ssp.dt;
+    ss->elapsed = ssp.elapsed;
+    ss->window_pixel_size = ssp.window_pixel_size;
 }
 
 } // namespace nslib

@@ -1,5 +1,4 @@
 
-#include "algorithm.h"
 #include "vector4.h"
 #include "matrix4.h"
 

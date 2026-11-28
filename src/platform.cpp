@@ -1,5 +1,4 @@
 #include "basic_types.h"
-#include "profiling.h"
 #include "osdef.h"
 #include "threads.h"
 #ifdef PLATFORM_UNIX
@@ -24,6 +23,7 @@
 #include "SDL3/SDL_events.h"
 #include "SDL3/SDL_log.h"
 #include "SDL3/SDL_init.h"
+#include "SDL3/SDL_timer.h"
 
 namespace nslib
 {
@@ -896,5 +896,58 @@ sizet write_file(const char *fname, const byte_array *data, sizet byte_offset, p
 {
     return write_file(fname, "wb", data, byte_offset, err);
 }
+
+u32 ctz(u32 x)
+{
+#if defined(_MSC_VER)
+    unsigned long idx;
+    return _BitScanForward(&idx, (unsigned long)x) ? (int)idx : 32;
+#elif defined(__GNUC__) || defined(__clang__)
+    return x ? __builtin_ctz(x) : 32;
+#else
+    int n = 32;
+    if (x) {
+        n = 0;
+        while ((x & 1u) == 0) {
+            x >>= 1;
+            ++n;
+        }
+    }
+    return n;
+#endif
+}
+
+u32 ctz(u64 x)
+{
+#if defined(_MSC_VER) && defined(_M_X64)
+    unsigned long idx;
+    return _BitScanForward64(&idx, (unsigned __int64)x) ? (int)idx : 64;
+#elif defined(_MSC_VER)
+    unsigned long idx;
+    uint32_t lo = (uint32_t)x;
+    if (_BitScanForward(&idx, (unsigned long)lo)) return (int)idx;
+    uint32_t hi = (uint32_t)(x >> 32);
+    if (_BitScanForward(&idx, (unsigned long)hi)) return (int)idx + 32;
+    return 64;
+#elif defined(__GNUC__) || defined(__clang__)
+    return x ? __builtin_ctzll(x) : 64;
+#else
+    int n = 64;
+    if (x) {
+        n = 0;
+        while ((x & 1ull) == 0) {
+            x >>= 1;
+            ++n;
+        }
+    }
+    return n;
+#endif
+}
+
+void sleep_ns(s64 l)
+{
+    SDL_DelayNS(l);
+}
+
 
 } // namespace nslib

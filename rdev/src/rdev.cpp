@@ -32,6 +32,11 @@ intern const rid IMGUI_PASS_ID = make_rid(IMGUI_PASS_NAME);
 
 intern constexpr const char *DIFFUSE_TECH = "fwd-diffuse";
 
+constexpr f64 MAX_CATCHUP_FRAMES = 4;
+constexpr s64 FIXED_STEP_NS = 16666667;
+constexpr f64 FIXED_DT = NSEC_TO_SEC(FIXED_STEP_NS); // only for simulate()
+constexpr s64 MAX_CATCHUP_NS = FIXED_STEP_NS * MAX_CATCHUP_FRAMES;
+
 // Default texture pool configs
 const rtexture_pool_cfg TPOOL_CFGS[] = {
     {
@@ -101,7 +106,7 @@ struct rdev_app_ctxt
     render_thread rt;
     sim_region rgn;
     asset_cache cg;
-    hmap<rid, render_job_cb *> rjob_cbs;
+    render_job_cb_hmap rjob_cbs;
     array<scene_viewport> viewports;
 
     s64 accum_ns;
@@ -156,11 +161,11 @@ intern void setup_camera_controller(platform_ctxt *ctxt, rdev_app_ctxt *app)
 
         auto delta = t.ev->mmotion.norm_delta;
 
-        vec3 right = math::right_vec(camt->trs.orientation);
+        vec3 right = math::right_vec(camt->world.orientation);
         f32 factor = 4;
         vec4 horizontal = {right, -(f32)delta.y * factor};
         vec4 vertical = {{0, 0, 1}, (f32)delta.x * factor};
-        update_transform_orientation(tf_tbl, camt_idx, math::orientation(vertical) * math::orientation(horizontal) * camt->trs.orientation);
+        update_transform_orientation(tf_tbl, camt_idx, math::orientation(vertical) * math::orientation(horizontal) * camt->world.orientation);
     };
 
     auto move_forward_action = [](const input_trigger &t, void *data) {
@@ -385,9 +390,19 @@ intern void create_materials(material_pool *mat_pool, technique *tech, texture_p
 
 // Runs on the render thread. Reads live sim state through app, which is only safe because
 // LOCKSTEP has the sim blocked in submit_render_frame for the duration of this call.
-intern void rdev_build_manifest(rmanifest *m, const sim_snapshot &ss, void *user)
+intern void rdev_build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapshot &pf_ss, void *)
 {
-    build_manifest(m, ss);
+    build_manifest(m, ss, pf_ss);
+}
+
+intern void rdev_apply_sim_snapshot(renderer *r, const sim_snapshot &ss, void *)
+{
+    apply_sim_snapshot(r, ss);
+}
+
+intern void rdev_apply_platform_snapshot(renderer *r, const platform_snapshot &ss, void *)
+{
+    apply_platform_snapshot(r, ss);
 }
 
 intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
@@ -412,6 +427,7 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     renderer_cfg p{RNDR_CFG};
     p.win_hndl = ctxt->win_hndl;
     p.upsream = &ctxt->arenas.free_list;
+    p.pform_timer = &ctxt->time_pts;
     if (!init_renderer(&app->rndr, p)) return false;
 
     auto geom_stream_gp = setup_geometry_stream_group(&app->rndr);
@@ -419,7 +435,7 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
 
 #ifdef USE_IMGUI
     auto pass_id = find_rbp_pass(rbp.item, IMGUI_PASS_ID);
-    init_imgui(&app->rndr, rbp.item->passes[pass_id]);
+    init_imgui(&app->rndr, rbp.item->passes[pass_id], p.win_hndl);
 #endif
 
     register_geometries(&app->rndr, geom_stream_gp, geom_pool, &ctxt->arenas.stack);
@@ -450,10 +466,16 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     // Last thing in init: past here the render thread is live and the blueprint set is frozen.
     render_thread_cfg rt_cfg{};
     rt_cfg.rndr = &app->rndr;
-    rt_cfg.frame_payload_arena_size = 20 * KB_SIZE;
     rt_cfg.mode = nslib::RENDER_THREAD_MODE_INLINE;
+    rt_cfg.sim_snapshot_arena_size = 2 * MB_SIZE;
+    rt_cfg.platform_snapshot_arena_size = 20 * KB_SIZE;
+    rt_cfg.fixed_timestep_ns = FIXED_STEP_NS;
     rt_cfg.build = rdev_build_manifest;
     rt_cfg.build_user = app;
+    rt_cfg.apply_sim_ss = rdev_apply_sim_snapshot;
+    rt_cfg.apply_sim_ss_user = app;
+    rt_cfg.apply_pf_ss = rdev_apply_platform_snapshot;
+    rt_cfg.apply_pf_ss_user = app;
     if (!init_render_thread(&app->rt, &ctxt->arenas.free_list, rt_cfg)) return false;
 
     return true;
@@ -468,11 +490,11 @@ intern void simulate(platform_ctxt *ctxt, rdev_app_ctxt *app, f64 dt)
     if (app->movement != svec2{}) {
         idx_t cam_tform_idx = find_transform(*tf_tbl, app->cam_id);
         auto cam_tform = get_transform(tf_tbl, cam_tform_idx);
-        auto right = math::right_vec(cam_tform->trs.orientation);
-        vec3 forward_or_up =
-            cam->ptype == CAMERA_PROJ_TYPE_ORTHO ? math::up_vec(cam_tform->trs.orientation) : math::target_vec(cam_tform->trs.orientation);
+        auto right = math::right_vec(cam_tform->local.orientation);
+        vec3 forward_or_up = cam->ptype == CAMERA_PROJ_TYPE_ORTHO ? math::up_vec(cam_tform->local.orientation)
+                                                                  : math::target_vec(cam_tform->local.orientation);
         update_transform_pos(
-            tf_tbl, cam_tform_idx, cam_tform->trs.world_pos + (right * app->movement.x + forward_or_up * app->movement.y) * (f32)dt * 10);
+            tf_tbl, cam_tform_idx, cam_tform->local.pos + (right * app->movement.x + forward_or_up * app->movement.y) * (f32)dt * 10);
     }
     static double update_tm = 0.0;
     static double render_tm = 0.0;
@@ -483,23 +505,18 @@ intern void simulate(platform_ctxt *ctxt, rdev_app_ctxt *app, f64 dt)
         auto curtf = &tf_tbl->entries[i];
         if (curtf->entity != app->cam_id) {
             vec4 axis_angle{(i % 3 == 0) * 1.0f, (i % 3 == 2) * 1.0f, (i % 3 == 1) * 1.0f, (f32)dt};
-            update_transform_orientation(tf_tbl, (idx_t)i, curtf->trs.orientation * math::orientation(axis_angle));
+            update_transform_orientation(tf_tbl, (idx_t)i, curtf->local.orientation * math::orientation(axis_angle));
         }
     }
 }
 
-constexpr f64 MAX_CATCHUP_FRAMES = 4;
-constexpr s64 FIXED_STEP_NS = 16666667;
-constexpr f64 FIXED_DT = NSEC_TO_SEC(FIXED_STEP_NS); // only for simulate()
-constexpr s64 MAX_CATCHUP_NS = FIXED_STEP_NS * MAX_CATCHUP_FRAMES;
-
 intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
 {
+    auto tf_tbl = get_transform_tbl(&app->rgn.cdb);
     begin_platform_frame(ctxt);
 
     // Get the minimum between actual dt since last frame, and a maximum frame catchup amount to prevent spinning of
     // death
-
     s64 frame_dt_ns = std::min(ctxt->time_pts.dt_ns, MAX_CATCHUP_NS);
     f64 elapsed = NSEC_TO_SEC(ptimer_elapsed_dt(&ctxt->time_pts));
 
@@ -511,6 +528,7 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
     // Input events are cleared in here rather than after the loop on purpose - if no fixed step runs this frame the
     // events stay queued for the next one instead of getting dropped. After the first step the queue is empty, so the
     // map calls in any catchup steps are no-ops.
+    bool sim_at_least_one_frame = false;
     while (app->accum_ns >= FIXED_STEP_NS) {
         // Set the current step to our step count from previous frame
         app->rgn.cdb.cur_step = app->step_count;
@@ -519,7 +537,10 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
         app->accum_ns -= FIXED_STEP_NS;
         app->step_anchor_ns += FIXED_STEP_NS;
         ++app->step_count;
+
+        update_world_transforms(tf_tbl);
         clear_input_events(ctxt);
+        sim_at_least_one_frame = true;
     }
 
 // Gather visible items and do stuff
@@ -527,20 +548,34 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
     ImGui::ShowDebugLogWindow();
 #endif
 
-    sim_snapshot *ss = get_write_slot(&app->rt);
-    build_snapshot_params ssp{
-        .step = app->step_count,
-        .step_anchor_ns = app->step_anchor_ns,
+    // If we have at least one step simulated, submit the latest simulated step. I say the latest because if we
+    // simulated more than one sim step on this platform step, we would only send the latest
+    if (sim_at_least_one_frame) {
+        prepare_sim_step(&app->rt);
+        sim_snapshot *ss = get_sim_write_slot(&app->rt);
+        build_sim_snapshot_params ssp{.step = app->step_count - 1,
+                                      .step_anchor_ns = app->step_anchor_ns,
+                                      .sr = &app->rgn,
+                                      .cg = &app->cg,
+                                      .rjob_cbs = &app->rjob_cbs,
+                                      .vps{
+                                          .items = app->viewports.data,
+                                          .count = app->viewports.size,
+                                      }};
+        build_snapshot(ss, ssp);
+        submit_sim_step(&app->rt);
+    }
+
+    // Submit platform frame every iteration no matter what
+    platform_snapshot *pf_ss = get_platform_write_slot(&app->rt);
+    build_platform_snapshot_params pf_ssp{
+        .frame = ctxt->finished_frames, // finished frames is also the frame index because we increment in end_platform_frame
         .dt = ctxt->time_pts.dt,
         .elapsed = elapsed,
-        .sr = app->rgn,
-        .cg = app->cg,
-        .rjob_cbs = app->rjob_cbs,
-        .vps = app->viewports.data,
-        .vp_count = app->viewports.size,
+        .window_pixel_size = get_window_pixel_size(ctxt->win_hndl),
     };
-    build_snapshot(ss, ssp);
-    bool res = submit_render_frame(&app->rt);
+    build_snapshot(pf_ss, pf_ssp);
+    bool res = submit_platform_frame(&app->rt);
 
     // Window events live for the whole outer frame - the render thread reads them through the submit above
     clear_window_events(ctxt);
