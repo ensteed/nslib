@@ -59,9 +59,38 @@ void build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapsho
     enqueue_draws(m);
 }
 
-void apply_sim_snapshot(renderer *m, const sim_snapshot &ss)
+void apply_sim_snapshot(renderer *r, const sim_snapshot &ss)
 {
-    ilog("apply sim snapshot");
+    // Once we have destroys, they must be applied first!
+    
+    
+    for (u32 i = 0; i < ss.tf_update_count; ++i) {
+        auto cur_tf = &ss.tf_updates[i];
+        auto rt = get_slot_item(&r->transforms.items, cur_tf->hndl);
+
+        // If this rt is new we need to set cur from prev step because SSBO prev gets set to rt.cur before rt.cur is
+        // updated and SSBO cur gets set to it
+        if (!rt) {
+            rt = place_slot(&r->transforms.items, cur_tf->hndl);
+            rt->cur = build_mat4_from_trs(cur_tf->prev_step);
+        }
+        
+        // Skip updates we already applied - a transform is resent until its step is confirmed, so the same step
+        // can arrive twice if the render thread took the previous snapshot after the sim peeked the fresh bit
+        if (rt->update_step == cur_tf->step) continue;
+
+        rt->prev_step = cur_tf->prev_step;
+        rt->cur_step = cur_tf->cur_step;
+        rt->update_step = cur_tf->step;
+
+        // Set dirty bit
+        bitset_set_bit(cur_tf->hndl.sid.si, r->transforms.dirty.data);
+
+        // Clear all settle bits
+        for (u8 fif = 0; fif < MAX_FRAMES_IN_FLIGHT; ++fif) {
+            bitset_clear_bit(cur_tf->hndl.sid.si, r->transforms.settle[fif].data);
+        }
+    }
 }
 
 void apply_platform_snapshot(renderer *r, const platform_snapshot &ss)

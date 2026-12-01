@@ -204,7 +204,7 @@ void terminate_render_thread(render_thread *rt)
     }
 }
 
-void prepare_sim_step(render_thread *rt)
+void update_confirmed_sim_step(render_thread *rt)
 {
     u32 cur = rt->sim_ss.pub_idx.load(std::memory_order_relaxed);
     // If fresh bit isn't set, we KNOW the published step was read by render thread

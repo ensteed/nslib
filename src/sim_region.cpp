@@ -1,9 +1,12 @@
+#include "engine_rendering.h"
 #include "math/quaternion.h"
 #include "sim_region.h"
 #include "platform.h"
 
 namespace nslib
 {
+
+struct renderer;
 
 void set_camera_fov(camera_tbl *tbl, idx_t cam, f32 fov, camera_fov_type ft)
 {
@@ -48,6 +51,9 @@ void comp_added(transform_tbl *tbl, transform_system *sys, idx_t comp_i)
 
 void comp_removed(transform_tbl *tbl, transform_system *sys, idx_t comp_i)
 {
+    asrt(tbl->st.cur_step);
+    auto comp = get_transform(*tbl, comp_i);
+    arr_push_back(&sys->pending_removes, {.rhndl=comp->rhndl, .step=*tbl->st.cur_step});
     bitset_copy_clear(comp_i, tbl->entries.size, sys->render_dirty.data);
     arr_resize(&sys->render_dirty, bitset_entry_count(tbl->entries.size));
 }
@@ -67,9 +73,6 @@ void mark_transform_dirty(transform_tbl *tbl, idx_t comp_i)
         tf->prev_world = tf->world;
         tf->step_updated = *tbl->st.cur_step;
     }
-
-    // Mark dirty for renderer
-    bitset_set_bit(comp_i, tbl->sys.render_dirty.data);
 
     // Now we need to recursively mark all of our heirarchy transforms dirty
     for (idx_t c = tf->h.first_child; is_valid(c); c = tbl->entries[c].h.next_sibling) {
@@ -110,12 +113,13 @@ void calc_world(transform_tbl *tbl, idx_t comp_i)
     else {
         tf->world = tf->local;
     }
+    // Mark dirty for renderer
+    bitset_set_bit(comp_i, tbl->sys.render_dirty.data);
 }
 
 void update_world_transforms(transform_tbl *tbl)
 {
-    u32 max_size = bitset_entry_count(tbl->entries.size);
-    for (u32 i = 0; i < max_size; ++i) {
+    for (u32 i = 0; i < tbl->st.dirty.size; ++i) {
         auto cur = tbl->st.dirty[i];
         while (cur) {
             u32 lowest_set_bit = ctz(cur);

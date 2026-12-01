@@ -102,7 +102,42 @@ void bitset_copy_clear(idx_t dest_bit_i, idx_t src_bit_i, T *bitset)
     b8 was_set = test_flags(bitset[src_i], src_flag);
     unset_flags(bitset[src_i], src_flag);
     unset_flags(bitset[dest_i], dest_flag);
-    if (was_set) set_flags(bitset[dest_i], dest_flag);
+    if (was_set && src_bit_i != dest_bit_i) set_flags(bitset[dest_i], dest_flag);
+}
+
+// Returns the number of set bits in x
+inline u32 popcount(u64 x)
+{
+#if defined(_MSC_VER) && defined(_M_X64)
+    return (u32)__popcnt64(x);
+#elif defined(__GNUC__) || defined(__clang__)
+    return (u32)__builtin_popcountll(x);
+#else
+    x = x - ((x >> 1) & 0x5555555555555555ull);
+    x = (x & 0x3333333333333333ull) + ((x >> 2) & 0x3333333333333333ull);
+    x = (x + (x >> 4)) & 0x0f0f0f0f0f0f0f0full;
+    return (u32)((x * 0x0101010101010101ull) >> 56);
+#endif
+}
+
+// Returns the number of set bits in the first total_bits bits of bitset. Any bits at index >= total_bits in the final
+// entry are ignored
+template<integral T = u64>
+u32 bitset_count(u32 total_bits, const T *bitset)
+{
+    u32 full_entries = total_bits >> BITSET_SHIFT<T>; // Divide by power of 2
+    u32 count = 0;
+    for (u32 i = 0; i < full_entries; ++i) {
+        count += popcount(bitset[i]);
+    }
+
+    // Mask off anything past total_bits in the final partial entry
+    u32 tail_bits = total_bits & (u32)BITSET_MASK<T>; // Mod by power of 2
+    if (tail_bits) {
+        T mask = (T)(((T)1 << tail_bits) - 1);
+        count += popcount((T)(bitset[full_entries] & mask));
+    }
+    return count;
 }
 
 pup_func_tt(key_val_pair)

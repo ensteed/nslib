@@ -369,16 +369,10 @@ struct rdrawable
 
 struct rtransform
 {
-    transform_trs cur;
-    transform_trs prev;
-    // It's better to use a mask than count, because a frame could be theoreticall by skipped if it returned early for
-    // some reason like a screen resize invalidating presentation. I'm not 100% that's the way it happens, and I don't
-    // want to dig in right now to find out, but a mask would always work and costs nothing.
-    u8 fif_mask;
-    // Similar to sim side, we keep a list of active transforms. This is because each frame must copy active transforms
-    // to SSBO - so a single update would produce FIF copies. Rather than iterating over ALL transform slots every
-    // frame, we iterate only over ones that are in the active set.
-    idx_t active{INVALID_IDX};
+    transform_trs cur_step;
+    transform_trs prev_step;
+    mat4 cur;
+    u32 update_step;
 };
 
 // This will cause targets to resize dynamically with the swapchain as well
@@ -562,12 +556,12 @@ struct global_descriptor_info
 template<class T>
 struct active_set_pool
 {
+    // Slots
     slot_pool<T> items;
-    // Store dirty flag for each slot in each bit for each fif. Basically a compression technique here - we can use bit
-    // tricks to quickly loop over each bit in each bitfield as well
-    array<u64> dirty[MAX_FRAMES_IN_FLIGHT];
-    // Store SSBO data passed in on upsert proxy event
-    byte_array ssbo_data;
+    // Each bit represents a single slot
+    array<u64> dirty;
+    // Each bit represents a single slot for each FIF
+    array<u64> settle[MAX_FRAMES_IN_FLIGHT];
 };
 
 using rshader_pool = slot_pool<rshader_info>;
@@ -919,8 +913,11 @@ template<typename T>
 void init_active_set_pool(active_set_pool<T> *as, sizet capacity, mem_arena *arena)
 {
     init_slot_pool(&as->items, capacity, arena);
+    arr_init(&as->dirty, arena, bitset_entry_count(capacity));
+    arr_resize(&as->dirty, as->dirty.capacity);
     for (u32 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
-        arr_init(&as->dirty[i], arena, capacity);
+        arr_init(&as->settle[i], arena, bitset_entry_count(capacity));
+        arr_resize(&as->settle[i], as->settle[i].capacity);
     }
 }
 
@@ -928,8 +925,9 @@ template<typename T>
 void terminate_active_set_pool(active_set_pool<T> *as)
 {
     terminate_slot_pool(&as->items);
+    arr_terminate(&as->dirty);
     for (u32 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
-        arr_terminate(&as->dirty[i]);
+        arr_terminate(&as->settle[i]);
     }
 }
 

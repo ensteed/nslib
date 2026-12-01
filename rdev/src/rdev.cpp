@@ -111,7 +111,7 @@ struct rdev_app_ctxt
 
     s64 accum_ns;
     s64 step_anchor_ns;
-    u32 step_count;
+    u32 step_count{1};
 
     material_handle default_mat;
 
@@ -530,17 +530,17 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
     // map calls in any catchup steps are no-ops.
     bool sim_at_least_one_frame = false;
     while (app->accum_ns >= FIXED_STEP_NS) {
-        // Set the current step to our step count from previous frame
-        app->rgn.cdb.cur_step = app->step_count;
         map_input_frame(&app->stack, &ctxt->feventq);
         simulate(ctxt, app, FIXED_DT);
+        update_world_transforms(tf_tbl);
+
+        // Update the step after updating world transforms so any imgui logic that updates transforms gets the correct stamp
         app->accum_ns -= FIXED_STEP_NS;
         app->step_anchor_ns += FIXED_STEP_NS;
         ++app->step_count;
-
-        update_world_transforms(tf_tbl);
-        clear_input_events(ctxt);
+        app->rgn.cdb.cur_step = app->step_count;
         sim_at_least_one_frame = true;
+        clear_input_events(ctxt);
     }
 
 // Gather visible items and do stuff
@@ -551,7 +551,11 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
     // If we have at least one step simulated, submit the latest simulated step. I say the latest because if we
     // simulated more than one sim step on this platform step, we would only send the latest
     if (sim_at_least_one_frame) {
-        prepare_sim_step(&app->rt);
+        // Update our confirmed step
+        update_confirmed_sim_step(&app->rt);
+
+        prepare_transforms(get_transform_tbl(&app->rgn.cdb), app->rt.confirmed_step, &app->rndr);
+
         sim_snapshot *ss = get_sim_write_slot(&app->rt);
         build_sim_snapshot_params ssp{.step = app->step_count - 1,
                                       .step_anchor_ns = app->step_anchor_ns,

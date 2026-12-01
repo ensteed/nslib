@@ -14,8 +14,8 @@ struct drawable_ss_update
 struct transform_ss_update
 {
     rtransform_handle hndl;
-    transform_trs prev;
-    transform_trs cur;
+    transform_trs prev_step;
+    transform_trs cur_step;
     // Which simulation step was this transform updated on
     u32 step;
 };
@@ -37,6 +37,11 @@ struct viewport_ss_entry
     static_array<viewport_ss_entry_pass, MAX_VIEWPORT_PASS_COUNT> passes;
 };
 
+struct transform_removed_entry {
+    rtransform_handle rhndl;
+    u32 step;
+};
+
 struct sim_snapshot
 {
     mem_arena arena;
@@ -51,6 +56,9 @@ struct sim_snapshot
 
     viewport_ss_entry *viewports;
     u32 viewport_ss_count;
+
+    transform_removed_entry *tf_removes;
+    u32 tf_remove_count;
 };
 
 struct platform_snapshot

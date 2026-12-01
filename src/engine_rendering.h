@@ -101,7 +101,6 @@ struct build_platform_snapshot_params
 };
 
 void prepare_materials(rmanifest *m, asset_cache *cg);
-void prepare_transforms(rmanifest *m, sim_region *sr);
 void update_cameras(sim_region *sr);
 void prepare_and_draw_region(rmanifest *m, sim_region *sr, asset_cache *cg, material *def_material);
 
@@ -157,6 +156,9 @@ bool unregister_transform(renderer *rndr, transform *tf);
 u32 unregister_transforms(renderer *rndr, transform_tbl *tf_tbl);
 u32 unregister_transforms(renderer *rndr, transform *const tfs[], u32 count);
 
+// Remove transforms from the render dirty bitfield that have been confirmed by the renderer and register
+// transforms that are not registered yet
+void prepare_transforms(transform_tbl *tbl, u32 confirmed_step, renderer *rndr);
 void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp);
 void build_snapshot(platform_snapshot *ss, const build_platform_snapshot_params &ssp);
 

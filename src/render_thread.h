@@ -5,7 +5,6 @@
 
 namespace nslib
 {
-
 // When the render thread first starts, each frame needs to have an initial owner
 enum render_payload_init_owner_ind
 {
@@ -84,12 +83,12 @@ struct render_thread
     rt_triple_buffer<platform_snapshot> pf_ss{};
 
     // Set each time we submit a snapshot to the render thread with the snapshot's step count
-    u32 published_step;
+    u32 published_step{0};
 
     // When we get a new snapshot, if the write bit is not set, we set the confirmed step to the published step (we do
     // this before setting the published step to the snapshot's step count) to indicate that we know the render thread
     // processed that step.
-    u32 confirmed_step;
+    u32 confirmed_step{0};
 };
 
 // Spawns the thread (unless mode == INLINE). Asserts cfg.build != nullptr.
@@ -107,7 +106,7 @@ sim_snapshot *get_sim_write_slot(render_thread *rt);
 platform_snapshot *get_platform_write_slot(render_thread *rt);
 
 // Call this from platform thread before building the snapshot to update the the confirmed step, if we can
-void prepare_sim_step(render_thread *rt);
+void update_confirmed_sim_step(render_thread *rt);
 
 // Must be called from the window-owning (platform) thread after building the snapshot. Returns false when the frame
 // asked the app to stop. Under PIPELINED this reports the PREVIOUS frame's result.

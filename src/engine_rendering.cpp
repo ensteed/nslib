@@ -1,4 +1,5 @@
 #include "engine_rendering.h"
+#include "platform.h"
 #include "sim_snapshot.h"
 
 namespace nslib
@@ -187,23 +188,6 @@ void prepare_materials(rmanifest *, asset_cache *)
     // }
 }
 
-void prepare_transforms(rmanifest *, sim_region *)
-{
-    // transform_tbl *tf_tbl = get_transform_tbl(&sr->cdb);
-    // for (u32 i = 0; i < tf_tbl->entries.size; ++i) {
-    //     transform *tf = &tf_tbl->entries[i];
-    //     if (is_valid(tf->active_idx)) {
-    //         //transform_ssbo_data update_d{.model = interpolate_tranform(*tf, 1.0)};
-    //         //update_transform_data(m, i, &update_d);
-    //     }
-    //     // else if (tf->rfif_dirty > 0) {
-    //     //     transform_ssbo_data update_d{.model = tf->cached};
-    //     //     --tf->rfif_dirty;
-    //     //     update_transform_data(m, i, &update_d);
-    //     // }
-    // }
-}
-
 void update_cameras(sim_region *sr)
 {
     camera_tbl *cam_tbl = get_camera_tbl(&sr->cdb);
@@ -243,7 +227,6 @@ void update_cameras(sim_region *sr)
 void prepare_and_draw_region(rmanifest *m, sim_region *sr, asset_cache *cg, material *def_material)
 {
     prepare_materials(m, cg);
-    prepare_transforms(m, sr);
     // prepare_cameras(m, sr);
     // enqueue_draws(m, sr, cg, def_material);
 }
@@ -754,7 +737,7 @@ u32 register_transforms(renderer *rndr, transform *const tfs[], u32 count)
 bool unregister_transform(renderer *rndr, transform *tf)
 {
     // remove from active set if exists
-    return free_slot(&rndr->transforms.items, tf->rhndl);
+    return destroy_rtransform(rndr, tf->rhndl);
 }
 
 u32 unregister_transforms(renderer *rndr, transform_tbl *tf_tbl)
@@ -770,6 +753,32 @@ u32 unregister_transforms(renderer *rndr, transform *const tfs[], u32 count)
         if (unregister_transform(rndr, tfs[i])) ++cnt;
     }
     return cnt;
+}
+
+void prepare_transforms(transform_tbl *tbl, u32 confirmed_step, renderer *rndr)
+{
+    for (idx_t rd_i = 0; rd_i < tbl->sys.render_dirty.size; ++rd_i) {
+        u64 word = tbl->sys.render_dirty[rd_i];
+        while (word) {
+            u32 lowest_set_bit = ctz(word);
+            u64 flag = make_flag(lowest_set_bit);
+            idx_t tf_ind = (rd_i << BITSET_SHIFT<u64>)+lowest_set_bit;
+            asrt(tf_ind < tbl->entries.size);
+            auto tf = get_comp(tbl, tf_ind);
+
+            // If the rndl is invalid, create it
+            if (!is_valid(tf->rhndl)) {
+                register_transform(rndr, tf);
+            }
+            
+            // If the update was confirmed, we can remove. The transform is included in every step on or after
+            // step_updated until this removes it, so it's guarenteed to be seen by renderer
+            if (confirmed_step >= tf->step_updated) {
+                unset_flags(tbl->sys.render_dirty[rd_i], flag);
+            }
+            unset_flags(word, flag);            
+        }
+    }
 }
 
 void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
@@ -811,13 +820,13 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
             // Default to draw_geometry if no callback is provided for viewport, at least for now
             auto entry = hmap_find(ssp.rjob_cbs, src_vp_pass->draw_cb);
             dst_vp_pass->draw_cb = entry ? entry->val.render_func : draw_geometry;
-            dst_vp_pass->cb_user = nullptr;            
+            dst_vp_pass->cb_user = nullptr;
             if (entry && entry->val.set_render_user_data) {
                 asrt(entry->val.get_render_user_data_size);
                 dst_vp_pass->cb_user = mem_alloc(entry->val.get_render_user_data_size(entry->val.sim_user_data), &ss->arena);
                 entry->val.set_render_user_data(dst_vp_pass->cb_user, entry->val.sim_user_data);
             }
-            
+
             dst_vp_pass->rbpp = src_vp_pass->bp_pass;
             dst_vp_pass->rndr_area = src_vp_pass->render_area;
 
@@ -844,15 +853,27 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
 
     // Transform updates
     auto tf_tbl = get_transform_tbl(ssp.sr->cdb);
-    ss->tf_update_count = tf_tbl->entries.size;
+    ss->tf_update_count = bitset_count(tf_tbl->entries.size, tf_tbl->sys.render_dirty.data);
     ss->tf_updates = mem_alloc<transform_ss_update>(&ss->arena, ss->tf_update_count);
-    for (u32 i = 0; i < ss->tf_update_count; ++i) {
-        auto src_tf = &tf_tbl->entries[i];
-        auto dst = &ss->tf_updates[i];
-        dst->prev = src_tf->prev_world;
-        dst->cur = src_tf->world;
-        dst->hndl = src_tf->rhndl;
+    idx_t tf_update_i{0};
+    for (idx_t rdirty_entry_i{0}; rdirty_entry_i < tf_tbl->sys.render_dirty.size; ++rdirty_entry_i) {
+        u64 word = tf_tbl->sys.render_dirty[rdirty_entry_i];
+        while (word) {
+            u32 bit = ctz(word);
+            idx_t tf_ind = (rdirty_entry_i << BITSET_SHIFT<u64>)+bit;
+            auto src = get_comp(*tf_tbl, tf_ind);
+            auto dst = &ss->tf_updates[tf_update_i];
+
+            dst->prev_step = src->prev_world;
+            dst->cur_step = src->world;
+            dst->hndl = src->rhndl;
+            dst->step = src->step_updated;
+
+            unset_flags(word, make_flag(bit));
+            ++tf_update_i;
+        }
     }
+    asrt(tf_update_i == ss->tf_update_count);
 
     // Drawable updates
     auto sm_tbl = get_static_mesh_tbl(ssp.sr->cdb);

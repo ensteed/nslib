@@ -126,10 +126,16 @@ struct transform
     tf_heirarchy h;
 };
 
+struct removed_transform_entry
+{
+    rtransform_handle rhndl;
+    u32 step;
+};
+
 struct transform_system
 {
     array<u64> render_dirty;
-    // Nothing here yet
+    array<removed_transform_entry> pending_removes;
 };
 
 struct material_subgeom_mapping
@@ -292,7 +298,7 @@ struct comp_table_entry
 struct comp_db
 {
     array<comp_table_entry> comp_tables;
-    u32 cur_step;
+    u32 cur_step{1};
 };
 
 struct entity
@@ -499,11 +505,11 @@ bool remove_comp(comp_table<T, SysData> *ctbl, ent_id entity)
 {
     auto fiter = hmap_find(&ctbl->entc_hm, entity);
     if (!fiter) return false;
+    comp_removed(ctbl, &ctbl->sys, fiter->val);
     if (arr_swap_remove(&ctbl->entries, fiter->val)) {
         bitset_copy_clear(fiter->val, ctbl->entries.size, ctbl->st.dirty.data);
         arr_resize(&ctbl->st.dirty, bitset_entry_count(ctbl->entries.size));
-        comp_removed(ctbl, &ctbl->sys, fiter->val);
-
+        
         // If we didn't just remove the last item, it means we swapped the last item into comp_i and so we need to
         // update our entity map so that the swapped comp's entity points to its new comp_i.
         if (fiter->val < ctbl->entries.size) {
@@ -557,18 +563,17 @@ void terminate_comp_system(const transform_tbl *tbl, transform_system *sys);
 void comp_added(transform_tbl *tbl, transform_system *sys, idx_t comp_i);
 void comp_removed(transform_tbl *tbl, transform_system *sys, idx_t comp_i);
 
+void calc_world(transform_tbl *tbl, idx_t comp_i);
+void update_world_transforms(transform_tbl *tbl);
+
 void mark_transform_dirty(transform_tbl *tbl, idx_t comp);
+void update_transform_pos(transform_tbl *tbl, idx_t tform, const vec3 &pos);
+void update_transform_orientation(transform_tbl *tbl, idx_t tform, const quat &q);
+void update_transform_scale(transform_tbl *tbl, idx_t tform, const vec3 &s);
 
 void set_camera_fov(camera_tbl *tbl, idx_t cam, f32 fov, camera_fov_type ft = CAMERA_FOV_TYPE_VERTICAL);
 void set_camera_near_far(camera_tbl *tbl, idx_t cam, const vec2 &near_far);
 void set_camera_aspect(camera_tbl *tbl, idx_t cam, f32 ar);
 void set_camera_proj_type(camera_tbl *tbl, idx_t cam, camera_proj_type pt);
-
-void update_transform_pos(transform_tbl *tbl, idx_t tform, const vec3 &pos);
-void update_transform_orientation(transform_tbl *tbl, idx_t tform, const quat &q);
-void update_transform_scale(transform_tbl *tbl, idx_t tform, const vec3 &s);
-
-void calc_world(transform_tbl *tbl, idx_t comp_i);
-void update_world_transforms(transform_tbl *tbl);
 
 } // namespace nslib
