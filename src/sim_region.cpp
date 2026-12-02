@@ -36,11 +36,14 @@ void set_camera_proj_type(camera_tbl *tbl, idx_t cam, camera_proj_type pt)
 void init_comp_system(const transform_tbl *tbl, transform_system *system, const null_type &)
 {
     arr_init(&system->render_dirty, tbl->entries.arena, bitset_entry_count(tbl->entries.capacity));
+    arr_init(&system->pending_removes, tbl->entries.arena, tbl->entries.capacity);
+    
 }
 
 void terminate_comp_system(const transform_tbl *tbl, transform_system *sys)
 {
     arr_terminate(&sys->render_dirty);
+    arr_terminate(&sys->pending_removes);
 }
 
 void comp_added(transform_tbl *tbl, transform_system *sys, idx_t comp_i)
@@ -53,9 +56,9 @@ void comp_removed(transform_tbl *tbl, transform_system *sys, idx_t comp_i)
 {
     asrt(tbl->st.cur_step);
     auto comp = get_transform(*tbl, comp_i);
-    arr_push_back(&sys->pending_removes, {.rhndl=comp->rhndl, .step=*tbl->st.cur_step});
-    bitset_copy_clear(comp_i, tbl->entries.size, sys->render_dirty.data);
-    arr_resize(&sys->render_dirty, bitset_entry_count(tbl->entries.size));
+    if (is_valid(comp->rhndl)) arr_push_back(&sys->pending_removes, {.rhndl=comp->rhndl, .step=*tbl->st.cur_step});
+    bitset_copy_clear(comp_i, tbl->entries.size-1, sys->render_dirty.data);
+    arr_resize(&sys->render_dirty, bitset_entry_count(tbl->entries.size-1));
 }
 
 void mark_transform_dirty(transform_tbl *tbl, idx_t comp_i)

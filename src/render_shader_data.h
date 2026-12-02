@@ -7,6 +7,10 @@ namespace nslib
 {
 // GPU block layouts shared between the engine and the shaders. The renderer core treats these as opaque bytes sized by
 // the configured block sizes, so it does not need to include this header.
+struct per_view_render_data;
+struct per_pass_render_data;
+struct per_frame_render_data;
+struct per_transform_render_data;
 
 struct transform_ssbo_data
 {
@@ -47,5 +51,11 @@ struct frame_ubo_data
     f32 render_dt;
     u32 render_frame_count;
 };
+
+void fill_transform_ssbo_chunk(void *ssbo_item, const per_transform_render_data &rd, const void *usr_rndr_data);
+void fill_view_ssbo_chunk(void *ssbo_item, const per_view_render_data &rd, const void *usr_rndr_data);
+void fill_pass_ssbo_chunk(void *ssbo_item, const per_pass_render_data &rd, const void *usr_rndr_data);
+void fill_frame_ubo_chunk(void *ubo_item, const per_frame_render_data &rd, const void *usr_rndr_data);
+
 
 } // namespace nslib

@@ -30,7 +30,16 @@ void build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapsho
     m->pf_ss = &pf_ss;
     for (u32 view_i = 0; view_i < ss.viewport_ss_count; ++view_i) {
         auto cur_v = &ss.viewports[view_i];
-        idx_t mview_i = push_view(m, {.vdata = cur_v->vdata, .view_sdata = &cur_v->sdata});
+        auto rtf = get_slot_item(&m->rndr->transforms.items, cur_v->tf);
+
+        mview_params vparams{
+            .vdata = cur_v->vdata,
+            .proj = cur_v->proj,
+            .ssbo_fill_block_userp = cur_v->fill_ssbo_block_userp,
+        };
+        if (rtf) vparams.view = math::inverse(rtf->cur);
+
+        idx_t mview_i = push_view(m, vparams);
         for (u32 pass_i = 0; pass_i < cur_v->passes.size; ++pass_i) {
             auto cur_pass = &cur_v->passes[pass_i];
             mpass_params mp{
@@ -39,20 +48,15 @@ void build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapsho
                 .norm_render_area = cur_pass->rndr_area,
                 .assignments = cur_pass->targets.data,
                 .assignment_count = cur_pass->targets.size,
-                .pass_sdata = nullptr,
+                .ssbo_fill_block_userp = cur_pass->fill_ssbo_block_userp,
             };
             auto mpass_i = push_pass(m, mp);
-
-            pass_ssbo_data pdata{};
-            pdata.resolution = m->passes[mpass_i].dims;
-            pdata.inv_resolution = 1.0f / pdata.resolution;
-            update_pass_data(m, mpass_i, &pdata);
 
             mrender_job_params jp{.pass = mpass_i,
                                   .view = mview_i,
                                   .max_draw_calls = get_slot_used_count(m->rndr->drawables),
-                                  .cb = cur_pass->draw_cb ? cur_pass->draw_cb : draw_geometry,
-                                  .cb_user = cur_pass->cb_user};
+                                  .cb = cur_pass->draw_func ? cur_pass->draw_func : draw_geometry,
+                                  .cb_user = cur_pass->draw_func_userp};
             push_render_job(m, jp);
         }
     }
@@ -62,8 +66,15 @@ void build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapsho
 void apply_sim_snapshot(renderer *r, const sim_snapshot &ss)
 {
     // Once we have destroys, they must be applied first!
-    
-    
+    for (u32 i = 0; i < ss.tf_remove_count; ++i) {
+        auto cur_h = ss.tf_removes[i].rhndl;
+        clear_slot(&r->transforms.items, cur_h);
+        bitset_clear_bit(cur_h.sid.si, r->transforms.dirty.data);
+        for (u8 fif = 0; fif < MAX_FRAMES_IN_FLIGHT; ++fif) {
+            bitset_clear_bit(cur_h.sid.si, r->transforms.settle[fif].data);
+        }
+    }
+
     for (u32 i = 0; i < ss.tf_update_count; ++i) {
         auto cur_tf = &ss.tf_updates[i];
         auto rt = get_slot_item(&r->transforms.items, cur_tf->hndl);
@@ -74,7 +85,7 @@ void apply_sim_snapshot(renderer *r, const sim_snapshot &ss)
             rt = place_slot(&r->transforms.items, cur_tf->hndl);
             rt->cur = build_mat4_from_trs(cur_tf->prev_step);
         }
-        
+
         // Skip updates we already applied - a transform is resent until its step is confirmed, so the same step
         // can arrive twice if the render thread took the previous snapshot after the sim peeked the fresh bit
         if (rt->update_step == cur_tf->step) continue;

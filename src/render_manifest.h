@@ -234,7 +234,7 @@ struct mpass_params
     };
     mpass_slot_assignment *assignments;
     sizet assignment_count;
-    const void *pass_sdata;
+    const void *ssbo_fill_block_userp;
 };
 
 struct mpass
@@ -280,8 +280,10 @@ struct mview_params
 {
     // View
     mview vdata;
-    // View SSBO data
-    const void *view_sdata;
+    mat4 view;
+    mat4 proj;
+    // SSBO user data
+    const void *ssbo_fill_block_userp;
 };
 
 struct render_job_cb_params;
@@ -361,8 +363,6 @@ rmanifest *create_manifest(const create_rmanifest_params &p);
 // submitted and presented there.
 bool execute_manifest(rmanifest *m);
 
-void update_pass_data(rmanifest *m, idx_t pass, const void *pass_data);
-void update_view_data(rmanifest *m, idx_t view, const void *data);
 void update_transform_data(rmanifest *m, idx_t transform, const void *data);
 void update_material_data(rmanifest *m, rmaterial_handle mh, const void *data);
 

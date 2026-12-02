@@ -25,19 +25,27 @@ struct viewport_ss_entry_pass
     rid rbpp;
     rect rndr_area;
     static_array<mpass_slot_assignment, MAX_BP_PASS_SLOT_COUNT> targets;
-    render_job_cb *draw_cb; // optional; invalid = use the pass default
-    void *cb_user;
+    render_job_cb *draw_func; // optional; invalid = use the pass default
+    void *draw_func_userp;
+    // Allocated on the snapshot and filled using the renderer's pass ssbo meta fill block userp callback and block
+    // userp size. This get's passed to the fill pass ssbo block callback (from same ssbo meta struct) on the render thread
+    void *fill_ssbo_block_userp;
 };
 
 struct viewport_ss_entry
 {
     rblueprint_handle rbp;
     mview vdata;
-    view_ssbo_data sdata;
+    mat4 proj;
+    rtransform_handle tf;
     static_array<viewport_ss_entry_pass, MAX_VIEWPORT_PASS_COUNT> passes;
+    // Allocated on the snapshot and filled using the renderer's view ssbo meta fill block userp callback and block
+    // userp size. This get's passed to the fill view ssbo block callback (from same ssbo meta struct) on the render thread
+    void *fill_ssbo_block_userp;
 };
 
-struct transform_removed_entry {
+struct transform_ss_removal
+{
     rtransform_handle rhndl;
     u32 step;
 };
@@ -57,7 +65,7 @@ struct sim_snapshot
     viewport_ss_entry *viewports;
     u32 viewport_ss_count;
 
-    transform_removed_entry *tf_removes;
+    transform_ss_removal *tf_removes;
     u32 tf_remove_count;
 };
 

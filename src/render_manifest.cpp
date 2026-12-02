@@ -680,6 +680,21 @@ intern void adjust_dims_for_pass(uvec2 *dims, const rmanifest *m, const rbp_pass
     }
 }
 
+intern void *get_ssbo_item_block(rmanifest *m, idx_t item_i, const desc_block_buffer &dbb)
+{
+    sizet blocksz = dbb.block_size;
+    sizet buf_offset = blocksz * (m->fif * dbb.fif_block_count + item_i);
+    return ((u8 *)dbb.buffer.mem_info.pMappedData + buf_offset);
+}
+
+void update_transform_data(rmanifest *m, idx_t transform, const void *transform_data)
+{
+    sizet blocksz = m->rndr->desc_info.transform_ssbo.block_size;
+    sizet buf_offset = blocksz * (m->fif * m->rndr->desc_info.transform_ssbo.fif_block_count + transform);
+    void *dst = (u8 *)m->rndr->desc_info.transform_ssbo.buffer.mem_info.pMappedData + buf_offset;
+    memcpy(dst, transform_data, blocksz);
+}
+
 uvec2 get_mpass_dims(const rmanifest *m, const rbp_pass &rbpp, const mpass_slot_assignment *sa, sizet sa_count)
 {
     uvec2 ret{};
@@ -698,22 +713,14 @@ bool execute_manifest(rmanifest *m)
     idx_t fif = m->fif;
     auto buf = m->rndr->fifs[fif].thread_pools[0].buf;
 
-    // UBO per pass frame update - the block size was already aligned to UBO min offset so no need to do any alignment
-    // funny business here
-    sizet blocksz = m->rndr->desc_info.frame_ubo.block_size;
-    sizet buf_offset = fif * blocksz * m->rndr->desc_info.frame_ubo.fif_block_count;
-    void *dst = (void *)((sizet)m->rndr->desc_info.frame_ubo.buffer.mem_info.pMappedData + buf_offset);
-    if (m->frame_sdata) {
-        memcpy(dst, m->frame_sdata, blocksz);
-    }
-    else {
-        memset(dst, 0, blocksz);
-    }
+    update_frame_data(m, m->frame_sdata);
 
     int err = vkr_begin_cmd_buf(buf, {});
     if (err != err_code::VKR_NO_ERROR) {
         return false;
     }
+
+    
 
     // Upload any textures that need to be uploaded
     record_pending_uploads(m->rndr, buf, fif);
@@ -817,41 +824,6 @@ intern rdraw_dyn_state get_dynamic_state(const rmaterial_info &mat, const rtechn
     return ret;
 }
 
-void update_pass_data(rmanifest *m, idx_t pass, const void *pass_data)
-{
-    // SSBO per pass data update
-    sizet blocksz = m->rndr->desc_info.pass_ssbo.block_size;
-    sizet buf_offset = blocksz * (m->fif * m->rndr->desc_info.pass_ssbo.fif_block_count + pass);
-    void *dst = (void *)((sizet)m->rndr->desc_info.pass_ssbo.buffer.mem_info.pMappedData + buf_offset);
-    if (pass_data) {
-        memcpy(dst, pass_data, blocksz);
-    }
-    else {
-        memset(dst, 0, blocksz);
-    }
-}
-
-void update_view_data(rmanifest *m, idx_t view, const void *view_data)
-{
-    sizet blocksz = m->rndr->desc_info.view_ssbo.block_size;
-    sizet buf_offset = blocksz * (m->fif * m->rndr->desc_info.view_ssbo.fif_block_count + view);
-    void *dst = (u8 *)m->rndr->desc_info.view_ssbo.buffer.mem_info.pMappedData + buf_offset;
-    if (view_data) {
-        memcpy(dst, view_data, blocksz);
-    }
-    else {
-        memset(dst, 0, blocksz);
-    }
-}
-
-void update_transform_data(rmanifest *m, idx_t transform, const void *transform_data)
-{
-    sizet blocksz = m->rndr->desc_info.transform_ssbo.block_size;
-    sizet buf_offset = blocksz * (m->fif * m->rndr->desc_info.transform_ssbo.fif_block_count + transform);
-    void *dst = (u8 *)m->rndr->desc_info.transform_ssbo.buffer.mem_info.pMappedData + buf_offset;
-    memcpy(dst, transform_data, blocksz);
-}
-
 void update_material_data(rmanifest *, rmaterial_handle, const void *)
 {
     // auto minfo = get_slot_item(m->rndr->materials.items, mh);
@@ -883,7 +855,10 @@ idx_t push_pass(rmanifest *m, const mpass_params &p)
     added_p->dims = get_mpass_dims(m, *rbpp, added_p->slot_assignments.data, added_p->slot_assignments.size);
 
     // SSBO per pass data update
-    if (p.pass_sdata) update_pass_data(m, pind, p.pass_sdata);
+    auto fill_func = m->rndr->desc_info.pass_ssbo.fill_block_func;
+    asrt(fill_func);
+    auto ssbo_block = get_ssbo_item_block(m, pind, m->rndr->desc_info.pass_ssbo.d);
+    fill_func(ssbo_block, {.resolution{m->passes[pind].dims}}, p.ssbo_fill_block_userp);
     return pind;
 }
 
@@ -905,7 +880,10 @@ idx_t push_view(rmanifest *m, const mview_params &p)
 {
     idx_t mview = (idx_t)m->views.size;
     arr_push_back(&m->views, p.vdata);
-    if (p.view_sdata) update_view_data(m, mview, p.view_sdata);
+    auto fill_func = m->rndr->desc_info.view_ssbo.fill_block_func;
+    asrt(fill_func);
+    auto ssbo_block = get_ssbo_item_block(m, mview, m->rndr->desc_info.view_ssbo.d);
+    fill_func(ssbo_block, {.proj = p.proj, .view = p.view}, p.ssbo_fill_block_userp);
     return mview;
 }
 

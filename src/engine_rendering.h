@@ -63,15 +63,16 @@ struct rgeom_vert_bone_weights_ids
     uvec4 bone_ids;
 };
 
-using fill_render_job_user_data = void(void* render_user_data, const void *sim_user_data);
-using get_render_job_user_data_size = sizet(const void*sim_user_data);
+using fill_render_job_user_data = void(void *render_user_data, const void *sim_user_data);
+using get_render_job_user_data_size = sizet(const void *sim_user_data);
 
-struct render_job_cb_entry {
+struct render_job_cb_entry
+{
     render_job_cb *render_func;
     // This user data is accessed freely on the sim thread, so it cannot be passed to the render thread directly
     void *sim_user_data;
     // This callback is to tell the snapshot builder how big of a chunk you need for the user data passed to the draw
-    // function. You can use sim_user_data to help determine that size. 
+    // function. You can use sim_user_data to help determine that size.
     get_render_job_user_data_size *get_render_user_data_size;
     // Once the snapshot build creates a chunk for the render user data on the snapshot using the above, this function
     // is called so you can fill the render user data that is passed to the draw func. Keep in mind, the draw func runs
@@ -148,13 +149,6 @@ u32 register_drawables(renderer *rndr, static_mesh *const sms[], u32 count);
 bool unregister_drawable(renderer *rndr, static_mesh *sm);
 u32 unregister_drawables(renderer *rndr, static_mesh_tbl *sm_tbl);
 u32 unregister_drawables(renderer *rndr, static_mesh *const sms[], u32 count);
-
-bool register_transform(renderer *rndr, transform *tf);
-u32 register_transforms(renderer *rndr, transform_tbl *tf_tbl);
-u32 register_transforms(renderer *rndr, transform *const tfs[], u32 count);
-bool unregister_transform(renderer *rndr, transform *tf);
-u32 unregister_transforms(renderer *rndr, transform_tbl *tf_tbl);
-u32 unregister_transforms(renderer *rndr, transform *const tfs[], u32 count);
 
 // Remove transforms from the render dirty bitfield that have been confirmed by the renderer and register
 // transforms that are not registered yet

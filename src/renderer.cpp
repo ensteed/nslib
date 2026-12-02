@@ -306,9 +306,9 @@ intern void terminate_global_descriptor_info(renderer *rndr)
     vkr_terminate_desc_pool(rndr->desc_info.pool, &rndr->vk);
     vkr_terminate_buffer(&rndr->desc_info.material_ssbo.buffer, &rndr->vk);
     vkr_terminate_buffer(&rndr->desc_info.transform_ssbo.buffer, &rndr->vk);
-    vkr_terminate_buffer(&rndr->desc_info.frame_ubo.buffer, &rndr->vk);
-    vkr_terminate_buffer(&rndr->desc_info.pass_ssbo.buffer, &rndr->vk);
-    vkr_terminate_buffer(&rndr->desc_info.view_ssbo.buffer, &rndr->vk);
+    vkr_terminate_buffer(&rndr->desc_info.frame_ubo.d.buffer, &rndr->vk);
+    vkr_terminate_buffer(&rndr->desc_info.pass_ssbo.d.buffer, &rndr->vk);
+    vkr_terminate_buffer(&rndr->desc_info.view_ssbo.d.buffer, &rndr->vk);
     vkr_terminate_buffer(&rndr->desc_info.draw_ssbo.buffer, &rndr->vk);
     vkr_terminate_desc_set_layouts(rndr->desc_info.dset_layouts, RDSET_LAYOUT_COUNT, &rndr->vk);
     vkr_terminate_pipeline_layout(rndr->desc_info.pline_layout, &rndr->vk);
@@ -404,6 +404,18 @@ intern b8 create_descriptor_set_layouts(renderer *rndr, u32 tex_pool_count)
     return true;
 }
 
+template<typename T>
+intern sizet set_ssbo_meta_from_config(ssbo_meta<T> *meta, u32 count, const ssbo_cfg<T> &cfg)
+{
+    sizet buf_fif_sz = cfg.block_sz * count;
+    meta->d.block_size = cfg.block_sz;
+    meta->d.fif_block_count = count;
+    meta->fill_block_func = cfg.fill_block_func;
+    meta->fill_block_userp_sz = cfg.fill_block_userp_sz;
+    meta->fill_block_userp_func = cfg.fill_block_userp_func;
+    return buf_fif_sz;
+};
+
 intern b8 init_global_descriptor_info(renderer *rndr,
                                       const rpipeline_layout_cfg &dip,
                                       const manifest_max_counts &mc,
@@ -414,12 +426,12 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     // Not exactly needed for SSBO but its best to align to 16 bytes anyways
     sizet draw_ssbo_block_sz = sizeof(mdraw_ssbo_data);
     asrt(draw_ssbo_block_sz % 16 == 0);
-    asrt(dip.view_ssbo_block_sz % 16 == 0);
-    asrt(dip.pass_ssbo_block_sz % 16 == 0);
+    asrt(dip.view.block_sz % 16 == 0);
+    asrt(dip.pass.block_sz % 16 == 0);
     asrt(dip.transform_ssbo_block_sz % 16 == 0);
     asrt(dip.material_ssbo_block_sz % 16 == 0);
     // Absolute requirement for uniform buffers
-    asrt(dip.frame_ubo_block_sz % 16 == 0);
+    asrt(dip.frame.block_sz % 16 == 0);
     // Limit our ranges - we can always increase this number if we needed but right now it's unnecessary
     asrt(dip.push_const_range_count <= MAX_PUSH_CONSTANT_RANGES);
 
@@ -473,12 +485,10 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     //////////////////////
     // Create View SSBO //
     //////////////////////
-    sizet view_buf_fif_sz = dip.view_ssbo_block_sz * mc.views;
-    rndr->desc_info.view_ssbo.block_size = dip.view_ssbo_block_sz;
-    rndr->desc_info.view_ssbo.fif_block_count = mc.views;
+    sizet view_buf_fif_sz = set_ssbo_meta_from_config(&rndr->desc_info.view_ssbo, mc.views, dip.view);
     b_cfg.buffer_size = view_buf_fif_sz * MAX_FRAMES_IN_FLIGHT;
     b_cfg.vma_alloc_name = "view_ssbo";
-    result = vkr_init_buffer(&rndr->desc_info.view_ssbo.buffer, b_cfg);
+    result = vkr_init_buffer(&rndr->desc_info.view_ssbo.d.buffer, b_cfg);
     if (result != err_code::VKR_NO_ERROR) {
         terminate_global_descriptor_info(rndr);
         return result;
@@ -487,12 +497,10 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     //////////////////////
     // Create Pass SSBO //
     //////////////////////
-    sizet pass_buf_fif_sz = dip.pass_ssbo_block_sz * mc.passes;
-    rndr->desc_info.pass_ssbo.block_size = dip.pass_ssbo_block_sz;
-    rndr->desc_info.pass_ssbo.fif_block_count = mc.passes;
+    sizet pass_buf_fif_sz = set_ssbo_meta_from_config(&rndr->desc_info.pass_ssbo, mc.passes, dip.pass);
     b_cfg.buffer_size = pass_buf_fif_sz * MAX_FRAMES_IN_FLIGHT;
     b_cfg.vma_alloc_name = "pass_ssbo";
-    result = vkr_init_buffer(&rndr->desc_info.pass_ssbo.buffer, b_cfg);
+    result = vkr_init_buffer(&rndr->desc_info.pass_ssbo.d.buffer, b_cfg);
     if (result != err_code::VKR_NO_ERROR) {
         terminate_global_descriptor_info(rndr);
         return result;
@@ -520,13 +528,11 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     // Need to align to UBO min offset alignment because we will have a single buffer for all FIFs with later
     // ones offset by FIF_SIZE * fif_i
     sizet ubo_min_offset = rndr->vk.inst.pdev_info.props.limits.minUniformBufferOffsetAlignment;
-    sizet frame_buf_fif_sz = align_up(dip.frame_ubo_block_sz, ubo_min_offset);
-    rndr->desc_info.frame_ubo.block_size = dip.frame_ubo_block_sz;
-    rndr->desc_info.frame_ubo.fif_block_count = 1;
+    sizet frame_buf_fif_sz = align_up(set_ssbo_meta_from_config(&rndr->desc_info.frame_ubo, 1, dip.frame), ubo_min_offset);
     b_cfg.buffer_size = frame_buf_fif_sz * MAX_FRAMES_IN_FLIGHT;
     b_cfg.vma_alloc_name = "frame_ubo";
     b_cfg.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
-    result = vkr_init_buffer(&rndr->desc_info.frame_ubo.buffer, b_cfg);
+    result = vkr_init_buffer(&rndr->desc_info.frame_ubo.d.buffer, b_cfg);
     if (result != err_code::VKR_NO_ERROR) {
         terminate_global_descriptor_info(rndr);
         return result;
@@ -605,19 +611,19 @@ intern b8 init_global_descriptor_info(renderer *rndr,
 
         // View SSBO
         bi = bi_offset + RDSET_MAIN_DATA_BINDING_VIEW_SSBO;
-        buffer_infos[bi].buffer = rndr->desc_info.view_ssbo.buffer.hndl;
+        buffer_infos[bi].buffer = rndr->desc_info.view_ssbo.d.buffer.hndl;
         buffer_infos[bi].offset = fif_i * view_buf_fif_sz;
         buffer_infos[bi].range = view_buf_fif_sz;
 
         // Pass SSBO
         bi = bi_offset + RDSET_MAIN_DATA_BINDING_PASS_SSBO;
-        buffer_infos[bi].buffer = rndr->desc_info.pass_ssbo.buffer.hndl;
+        buffer_infos[bi].buffer = rndr->desc_info.pass_ssbo.d.buffer.hndl;
         buffer_infos[bi].offset = fif_i * pass_buf_fif_sz;
         buffer_infos[bi].range = pass_buf_fif_sz;
 
         // Frame UBO
         bi = bi_offset + RDSET_MAIN_DATA_BINDING_FRAME_UBO;
-        buffer_infos[bi].buffer = rndr->desc_info.frame_ubo.buffer.hndl;
+        buffer_infos[bi].buffer = rndr->desc_info.frame_ubo.d.buffer.hndl;
         buffer_infos[bi].offset = fif_i * frame_buf_fif_sz;
         buffer_infos[bi].range = frame_buf_fif_sz;
 

@@ -713,50 +713,17 @@ u32 unregister_drawables(renderer *rndr, static_mesh *const sms[], u32 count)
     return cnt;
 }
 
-bool register_transform(renderer *rndr, transform *tf)
-{
-    tf->rhndl = create_rtransform(rndr);
-    return get_and_log_upload_comp_result(tf);
-}
-
-u32 register_transforms(renderer *rndr, transform_tbl *tf_tbl)
-{
-    auto upload_func = [rndr](transform *tf) -> bool { return register_transform(rndr, tf); };
-    return run_func_on_each_comp(tf_tbl, upload_func);
-}
-
-u32 register_transforms(renderer *rndr, transform *const tfs[], u32 count)
-{
-    u32 cnt{0};
-    for (u32 i = 0; i < count; ++i) {
-        if (register_transform(rndr, tfs[i])) ++cnt;
-    }
-    return cnt;
-}
-
-bool unregister_transform(renderer *rndr, transform *tf)
-{
-    // remove from active set if exists
-    return destroy_rtransform(rndr, tf->rhndl);
-}
-
-u32 unregister_transforms(renderer *rndr, transform_tbl *tf_tbl)
-{
-    auto destroy_func = [rndr](transform *tf) -> bool { return unregister_transform(rndr, tf); };
-    return run_func_on_each_comp(tf_tbl, destroy_func);
-}
-
-u32 unregister_transforms(renderer *rndr, transform *const tfs[], u32 count)
-{
-    u32 cnt{0};
-    for (u32 i = 0; i < count; ++i) {
-        if (unregister_transform(rndr, tfs[i])) ++cnt;
-    }
-    return cnt;
-}
-
 void prepare_transforms(transform_tbl *tbl, u32 confirmed_step, renderer *rndr)
 {
+    for (u32 ri = 0; ri < tbl->sys.pending_removes.size; ++ri) {
+        auto cur_r = &tbl->sys.pending_removes[ri];
+        if (confirmed_step >= cur_r->step) {
+            destroy_rtransform(rndr, cur_r->rhndl);
+            arr_swap_remove(&tbl->sys.pending_removes, ri);
+            --ri;
+        }
+    }
+
     for (idx_t rd_i = 0; rd_i < tbl->sys.render_dirty.size; ++rd_i) {
         u64 word = tbl->sys.render_dirty[rd_i];
         while (word) {
@@ -768,15 +735,15 @@ void prepare_transforms(transform_tbl *tbl, u32 confirmed_step, renderer *rndr)
 
             // If the rndl is invalid, create it
             if (!is_valid(tf->rhndl)) {
-                register_transform(rndr, tf);
+                tf->rhndl = create_rtransform(rndr);
             }
-            
+
             // If the update was confirmed, we can remove. The transform is included in every step on or after
             // step_updated until this removes it, so it's guarenteed to be seen by renderer
             if (confirmed_step >= tf->step_updated) {
                 unset_flags(tbl->sys.render_dirty[rd_i], flag);
             }
-            unset_flags(word, flag);            
+            unset_flags(word, flag);
         }
     }
 }
@@ -784,6 +751,8 @@ void prepare_transforms(transform_tbl *tbl, u32 confirmed_step, renderer *rndr)
 void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
 {
     auto camt = get_camera_tbl(ssp.sr->cdb);
+    auto tf_tbl = get_transform_tbl(ssp.sr->cdb);
+
     ss->step = ssp.step;
     ss->step_anchor_ns = ssp.step_anchor_ns;
 
@@ -802,14 +771,32 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
         cur_dst_v->vdata.vp = cur_src_v->vp;
         cur_dst_v->vdata.vp_depth_min_max = cur_src_v->depth_mm;
 
-        auto camc_idx = find_camera(*camt, cur_src_v->camera);
-        if (is_valid(camc_idx)) {
-            auto camc = get_camera(*camt, camc_idx);
-            cur_dst_v->sdata.proj = camc->proj;
-            cur_dst_v->sdata.view = camc->view;
-            cur_dst_v->sdata.proj_view = camc->proj_view;
-            cur_dst_v->sdata.inv_proj_view = camc->inv_proj_view;
+        // Setup user parameter that gets sent to the fill view ssbo block callback. It runs on the render thread, so we
+        // gotta allocate a chunk on the snapshot for it, copy in what the user data needs from the scene viewport ssbo
+        // userp using the callback we gave to the renderer at init, then the renderer can have it.
+        auto vssbo = &ssp.rndr->desc_info.view_ssbo;
+        if (vssbo->fill_block_userp_func && vssbo->fill_block_userp_sz > 0) {
+            cur_dst_v->fill_ssbo_block_userp = mem_alloc(vssbo->fill_block_userp_sz, &ss->arena);
+            vssbo->fill_block_userp_func(cur_dst_v->fill_ssbo_block_userp, cur_src_v->ssbo_userp);
         }
+
+        auto camtf_idx = find_transform(*tf_tbl, cur_src_v->camera);
+        auto camc_idx = find_camera(*camt, cur_src_v->camera);
+
+        if (!is_valid(camtf_idx)) {
+            wlog("Skipping camera with entity id %u as it has no transform", cur_src_v->camera);
+            continue;
+        }
+        if (!is_valid(camc_idx)) {
+            wlog("Skipping camera with entity id %u as it has no camera component", cur_src_v->camera);
+            continue;
+        }
+
+        auto camtf = get_transform(*tf_tbl, camtf_idx);
+        cur_dst_v->tf = camtf->rhndl;
+
+        auto camc = get_camera(*camt, camc_idx);
+        cur_dst_v->proj = camc->cached.proj;
 
         // Viewport passes
         cur_dst_v->passes.size = cur_src_v->passes.size;
@@ -819,16 +806,23 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
 
             // Default to draw_geometry if no callback is provided for viewport, at least for now
             auto entry = hmap_find(ssp.rjob_cbs, src_vp_pass->draw_cb);
-            dst_vp_pass->draw_cb = entry ? entry->val.render_func : draw_geometry;
-            dst_vp_pass->cb_user = nullptr;
+            dst_vp_pass->draw_func = entry ? entry->val.render_func : draw_geometry;
+            dst_vp_pass->draw_func_userp = nullptr;
             if (entry && entry->val.set_render_user_data) {
                 asrt(entry->val.get_render_user_data_size);
-                dst_vp_pass->cb_user = mem_alloc(entry->val.get_render_user_data_size(entry->val.sim_user_data), &ss->arena);
-                entry->val.set_render_user_data(dst_vp_pass->cb_user, entry->val.sim_user_data);
+                dst_vp_pass->draw_func_userp = mem_alloc(entry->val.get_render_user_data_size(entry->val.sim_user_data), &ss->arena);
+                entry->val.set_render_user_data(dst_vp_pass->draw_func_userp, entry->val.sim_user_data);
             }
 
             dst_vp_pass->rbpp = src_vp_pass->bp_pass;
             dst_vp_pass->rndr_area = src_vp_pass->render_area;
+
+            // Same as we did for the viewport. Gotta allocate the userp and copy needed data into using callbacks
+            auto pssbo = &ssp.rndr->desc_info.pass_ssbo;
+            if (pssbo->fill_block_userp_func && pssbo->fill_block_userp_sz > 0) {
+                dst_vp_pass->fill_ssbo_block_userp = mem_alloc(pssbo->fill_block_userp_sz, &ss->arena);
+                pssbo->fill_block_userp_func(dst_vp_pass->fill_ssbo_block_userp, cur_src_v->ssbo_userp);
+            }
 
             dst_vp_pass->targets.size = src_vp_pass->targets.size;
             for (u32 target_i = 0; target_i < src_vp_pass->targets.size; ++target_i) {
@@ -852,7 +846,6 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
     }
 
     // Transform updates
-    auto tf_tbl = get_transform_tbl(ssp.sr->cdb);
     ss->tf_update_count = bitset_count(tf_tbl->entries.size, tf_tbl->sys.render_dirty.data);
     ss->tf_updates = mem_alloc<transform_ss_update>(&ss->arena, ss->tf_update_count);
     idx_t tf_update_i{0};
@@ -874,6 +867,16 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
         }
     }
     asrt(tf_update_i == ss->tf_update_count);
+
+    // Transform removals
+    ss->tf_remove_count = tf_tbl->sys.pending_removes.size;
+    ss->tf_removes = mem_alloc<transform_ss_removal>(&ss->arena, ss->tf_remove_count);
+    for (u32 i = 0; i < ss->tf_remove_count; ++i) {
+        auto src = &tf_tbl->sys.pending_removes[i];
+        auto dst = &ss->tf_removes[i];
+        dst->rhndl = src->rhndl;
+        dst->step = src->step;
+    }
 
     // Drawable updates
     auto sm_tbl = get_static_mesh_tbl(ssp.sr->cdb);

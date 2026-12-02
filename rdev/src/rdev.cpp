@@ -64,8 +64,14 @@ const rtexture_pool_cfg TPOOL_CFGS[] = {
 constexpr u32 MAX_INSTANCES = 500;
 
 const rpipeline_layout_cfg PL_LAYOUT_CFG{
-    .view_ssbo_block_sz = sizeof(view_ssbo_data),
-    .pass_ssbo_block_sz = sizeof(pass_ssbo_data),
+    .view{
+        .block_sz = sizeof(view_ssbo_data),
+        .fill_block_func = fill_view_ssbo_chunk,
+    },
+    .pass{
+        .block_sz = sizeof(pass_ssbo_data),
+        .fill_block_func = fill_pass_ssbo_chunk,
+    },
     .frame_ubo_block_sz = sizeof(frame_ubo_data),
     .transform_ssbo_block_sz = sizeof(transform_ssbo_data),
     .material_ssbo_block_sz = sizeof(material_ssbo_data),

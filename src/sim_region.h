@@ -166,6 +166,18 @@ enum camera_fov_type : u8
     CAMERA_FOV_TYPE_HORIZONTAL,
 };
 
+struct camera_cached_sim_matrices
+{
+    // We actually send this to the sim snapshot
+    mat4 proj;
+
+    // But these are purely for gameplay/sim logic - updated when transform is dirty before the dirty is resolved with
+    // update transforms, simply so we don't have to calculate on every gameplay call
+    mat4 view;
+    mat4 proj_view;
+    mat4 inv_proj_view;
+};
+
 struct camera
 {
     COMP(CAMERA)
@@ -177,10 +189,7 @@ struct camera
     camera_fov_type fov_type{CAMERA_FOV_TYPE_VERTICAL};
 
     // Cached - remade on update no need to serialize
-    mat4 proj;
-    mat4 view;
-    mat4 proj_view;
-    mat4 inv_proj_view;
+    camera_cached_sim_matrices cached;
 };
 
 pup_func(camera)
@@ -189,7 +198,6 @@ pup_func(camera)
     pup_member(fov);
     pup_member(aspect);
     pup_member(near_far);
-    pup_member(proj);
     pup_enum_member(camera_proj_type, u8, ptype);
     pup_enum_member(camera_fov_type, u8, fov_type);
 }
@@ -233,6 +241,9 @@ struct scene_viewport_pass
     rid bp_pass;
     rid draw_cb; // optional; invalid = use the pass default
     rect render_area{0.0f, 0.0f, 1.0f, 1.0f};
+    // This is sent to the fill ssbo userp callback, and ssbo userp is sent to the fill pass ssbo block callback. It's a bit
+    // convoluted but basically this should be set to something if you need extra info in the view ssbo
+    void *ssbo_userp;
     static_array<view_target_assignment, MAX_BP_PASS_SLOT_COUNT> targets;
 };
 
@@ -251,6 +262,9 @@ struct scene_viewport
     vec2 depth_mm;
     rect scissor{0.0f, 0.0f, 1.0f, 1.0f};
     u32 layer_mask;
+    // This is sent to the fill ssbo userp callback, and ssbo userp is sent to the fill view ssbo block callback. Same
+    // as pass above.
+    void *ssbo_userp;
     static_array<scene_viewport_pass, MAX_VIEWPORT_PASS_COUNT> passes;
 };
 
@@ -509,7 +523,7 @@ bool remove_comp(comp_table<T, SysData> *ctbl, ent_id entity)
     if (arr_swap_remove(&ctbl->entries, fiter->val)) {
         bitset_copy_clear(fiter->val, ctbl->entries.size, ctbl->st.dirty.data);
         arr_resize(&ctbl->st.dirty, bitset_entry_count(ctbl->entries.size));
-        
+
         // If we didn't just remove the last item, it means we swapped the last item into comp_i and so we need to
         // update our entity map so that the swapped comp's entity points to its new comp_i.
         if (fiter->val < ctbl->entries.size) {

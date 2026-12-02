@@ -514,17 +514,52 @@ struct rtexture_target_desc
         .dims = DEFAULT_SHADOW_MAP_SIZE,                                                                                                   \
     }
 
-// int init_render_blueprint(render_blueprint *bp);
-// void terminate_render_blueprint(render_blueprint *bp);
+struct per_view_render_data
+{
+    mat4 proj;
+    mat4 view;
+};
 
-// rbp_pass *create_pass(render_blueprint *bp, const char *pass_t);
-// void add_subpass(rbp_pass *pass);
+struct per_transform_render_data
+{
+    mat4 cur;
+    mat4 prev;
+};
+
+struct per_pass_render_data
+{
+    vec2 resolution;
+};
+
+struct per_frame_render_data
+{
+    f64 sim_elapsed;
+    f32 sim_dt;
+    u32 sim_frame_count;
+    f64 render_elapsed;
+    f32 render_dt;
+    u32 render_frame_count;
+};
+
+template<typename T>
+using fill_ssbo_data_cb = void(void *to_fill, const T &rd, const void *user_rndr_data);
+using fill_ssbo_data_user_param = void(void *user_rndr_data, const void *sim_user);
 
 struct desc_block_buffer
 {
     vkr_buffer buffer;
     u32 fif_block_count;
     sizet block_size;
+};
+
+template<typename T>
+struct ssbo_meta
+{
+    desc_block_buffer d;
+    fill_ssbo_data_cb<T> *fill_block_func;
+    // Size of the void * passed to fill_block
+    sizet fill_block_userp_sz;
+    fill_ssbo_data_user_param *fill_block_userp_func;
 };
 
 struct global_descriptor_info
@@ -541,12 +576,16 @@ struct global_descriptor_info
     //////////////////////////////////////////////////////
     // Filled every frame with per instance draw call data of the callers choosing
     desc_block_buffer draw_ssbo;
+
     // Filled every frame with per view data of user's choosing
-    desc_block_buffer view_ssbo;
+    ssbo_meta<per_view_render_data> view_ssbo;
+
     // Filled every frame with per pass data of user's choosing
-    desc_block_buffer pass_ssbo;
+    ssbo_meta<per_pass_render_data> pass_ssbo;
+
     // Per frame data
-    desc_block_buffer frame_ubo;
+    ssbo_meta<per_frame_render_data> frame_ubo;
+
     // All transform data
     desc_block_buffer transform_ssbo;
     // All material data
@@ -853,11 +892,29 @@ struct push_constant_range
     rshader_stage_flags stages;
 };
 
+template<typename T>
+struct ssbo_cfg
+{
+    // Size of each SSBO block
+    sizet block_sz;
+
+    // Function called on render thread to fill the SSBO block of block_sz
+    fill_ssbo_data_cb<T> *fill_block_func;
+
+    // The user parameter passed to fill_block_func must be stored on the snapshot, so we can't just pass the sim void*
+    // directly as that is on the sim thread. Instead, we allocate a chunk on the snapshot and copy whatever is needed
+    // from sim userp to the userp that is passed to fill_block_func. fill_block_userp_func does the copy and
+    // fill_block_userp_sz is the chunk size needed - the snapshot chunk allocation is passed to fill_block_userp_func
+    // as the first parameter, and sim userp as the second parameter. This happens on the sim thread.
+    sizet fill_block_userp_sz;
+    fill_ssbo_data_user_param *fill_block_userp_func;
+};
+
 struct rpipeline_layout_cfg
 {
-    sizet view_ssbo_block_sz;
-    sizet pass_ssbo_block_sz;
-    sizet frame_ubo_block_sz;
+    ssbo_cfg<per_view_render_data> view;
+    ssbo_cfg<per_pass_render_data> pass;
+    ssbo_cfg<per_frame_render_data> frame;
     // We get the block count for mats/tforms from the max asset count
     sizet transform_ssbo_block_sz;
     sizet material_ssbo_block_sz;
