@@ -31,13 +31,14 @@ void build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapsho
     for (u32 view_i = 0; view_i < ss.viewport_ss_count; ++view_i) {
         auto cur_v = &ss.viewports[view_i];
         auto rtf = get_slot_item(&m->rndr->transforms.items, cur_v->tf);
-
+        mat4 view{};
+        if (rtf) view = math::inverse(rtf->cur);
         mview_params vparams{
-            .vdata = cur_v->vdata,
-            .proj = cur_v->proj,
+            .vmeta = &cur_v->vdata,
+            .proj = &cur_v->proj,
+            .view = &view,
             .ssbo_fill_block_userp = cur_v->fill_ssbo_block_userp,
         };
-        if (rtf) vparams.view = math::inverse(rtf->cur);
 
         idx_t mview_i = push_view(m, vparams);
         for (u32 pass_i = 0; pass_i < cur_v->passes.size; ++pass_i) {

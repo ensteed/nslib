@@ -200,7 +200,7 @@ intern void setup_pline_dynamic_state(VkCommandBuffer cb, const vkr_eds1_fptrs &
     state->last_material = dc.mat;
 }
 
-void draw_geometry(const render_job_cb_params &p, void *)
+void draw_geometry(const render_job_cb_params &p, const void *)
 {
     asrt(p.mp);
     asrt(p.mv);
@@ -217,15 +217,15 @@ void draw_geometry(const render_job_cb_params &p, void *)
 
     VkCommandBuffer cb = (VkCommandBuffer)p.cmd_buf;
     // VIEWPORT
-    VkViewport viewport = (p.mv->vp_size_mode == rect_size_mode::NORMALIZED)
-                              ? get_vk_viewport(p.mv->vp, p.mv->vp_depth_min_max, p.fb->meta.dims)
-                              : get_vk_viewport(p.mv->vp, p.mv->vp_depth_min_max);
+    VkViewport viewport = (p.mv->vmeta.vp_size_mode == rect_size_mode::NORMALIZED)
+                              ? get_vk_viewport(p.mv->vmeta.vp, p.mv->vmeta.vp_depth_min_max, p.fb->meta.dims)
+                              : get_vk_viewport(p.mv->vmeta.vp, p.mv->vmeta.vp_depth_min_max);
     vkCmdSetViewport(cb, 0, 1, &viewport);
 
     // SCISSOR
-    VkRect2D scissor = (p.mv->scissor_size_mode == rect_size_mode::NORMALIZED)
-                           ? get_vk_rect_from_normalized(p.mv->norm_scissor, p.fb->meta.dims)
-                           : get_vk_rect(p.mv->scissor);
+    VkRect2D scissor = (p.mv->vmeta.scissor_size_mode == rect_size_mode::NORMALIZED)
+                           ? get_vk_rect_from_normalized(p.mv->vmeta.norm_scissor, p.fb->meta.dims)
+                           : get_vk_rect(p.mv->vmeta.scissor);
     vkCmdSetScissor(cb, 0, 1, &scissor);
 
     // Bind pass vert/indice buffers
@@ -268,7 +268,7 @@ void draw_geometry(const render_job_cb_params &p, void *)
 }
 
 #if defined USE_IMGUI
-void draw_imgui(const render_job_cb_params &p, void *)
+void draw_imgui(const render_job_cb_params &p, const void *)
 {
     if (!p.pf_ss || !p.pf_ss->imgui_data) return;
     auto img_data = (ImDrawData *)p.pf_ss->imgui_data;
@@ -708,15 +708,46 @@ uvec2 get_mpass_dims(const rmanifest *m, const rbp_pass &rbpp, const mpass_slot_
     return ret;
 }
 
+intern void update_ssbo_chunks(rmanifest *m)
+{
+    // Update frame SSBO data
+    f64 dt = NSEC_TO_SEC(m->sim_dt_ns);
+    per_frame_render_data fd{.sim_elapsed = m->sim_step * dt,
+                             .sim_dt = (f32)dt,
+                             .sim_frame_count = m->sim_step + 1,
+                             .render_elapsed = NSEC_TO_SEC(ptimer_elapsed_dt(&m->rndr->pt)),
+                             .render_dt = m->rndr->pt.dt,
+                             .render_frame_count = m->rndr->finished_frames + 1};
+    auto frame_ubo = &m->rndr->desc_info.frame_ubo;
+    auto ssbo_block = get_ssbo_item_block(m, 0, frame_ubo->d);
+    asrt(frame_ubo->fill_block_func);
+    frame_ubo->fill_block_func(ssbo_block, fd, m->ssbo_fill_block_userp);
 
+    // Update view ssbo data
+    auto view_ssbo = &m->rndr->desc_info.view_ssbo;
+    asrt(view_ssbo->fill_block_func);
+    for (idx_t view_i = 0; view_i < m->views.size; ++view_i) {
+        auto cur_v = &m->views[view_i];
+        auto ssbo_block = get_ssbo_item_block(m, view_i, view_ssbo->d);
+        view_ssbo->fill_block_func(view_ssbo, {.proj = cur_v->proj, .view = cur_v->view}, cur_v->ssbo_fill_block_userp);
+    }
+
+    // Update pass ssbo data
+    auto pass_ssbo = &m->rndr->desc_info.pass_ssbo;
+    asrt(pass_ssbo);
+    for (idx_t pass_i = 0; pass_i < m->passes.size; ++pass_i) {
+        auto cur_p = &m->passes[pass_i];
+        auto ssbo_block = get_ssbo_item_block(m, pass_i, pass_ssbo->d);
+        pass_ssbo->fill_block_func(pass_ssbo, {.resolution = cur_p->dims}, cur_p->ssbo_fill_block_userp);
+    }
+}
 
 bool execute_manifest(rmanifest *m)
 {
     idx_t fif = m->fif;
     auto buf = m->rndr->fifs[fif].thread_pools[0].buf;
 
-    // Update SSBO data
-    //update_frame_data(m, m->ssbo_fill_block_userp);
+    update_ssbo_chunks(m);
 
     int err = vkr_begin_cmd_buf(buf, {});
     if (err != err_code::VKR_NO_ERROR) {
@@ -854,12 +885,7 @@ idx_t push_pass(rmanifest *m, const mpass_params &p)
 
     // Calculate pass dims - framebuffer will use this directly
     added_p->dims = get_mpass_dims(m, *rbpp, added_p->slot_assignments.data, added_p->slot_assignments.size);
-
-    // SSBO per pass data update
-    auto fill_func = m->rndr->desc_info.pass_ssbo.fill_block_func;
-    asrt(fill_func);
-    auto ssbo_block = get_ssbo_item_block(m, pind, m->rndr->desc_info.pass_ssbo.d);
-    fill_func(ssbo_block, {.resolution{m->passes[pind].dims}}, p.ssbo_fill_block_userp);
+    added_p->ssbo_fill_block_userp = p.ssbo_fill_block_userp;
     return pind;
 }
 
@@ -880,11 +906,7 @@ u32 push_slot_assignment(rmanifest *m, idx_t mpass_i, const mpass_slot_assignmen
 idx_t push_view(rmanifest *m, const mview_params &p)
 {
     idx_t mview = (idx_t)m->views.size;
-    arr_push_back(&m->views, p.vdata);
-    auto fill_func = m->rndr->desc_info.view_ssbo.fill_block_func;
-    asrt(fill_func);
-    auto ssbo_block = get_ssbo_item_block(m, mview, m->rndr->desc_info.view_ssbo.d);
-    fill_func(ssbo_block, {.proj = p.proj, .view = p.view}, p.ssbo_fill_block_userp);
+    arr_emplace_back(&m->views, *p.vmeta, *p.proj, *p.view, p.ssbo_fill_block_userp);
     return mview;
 }
 
@@ -933,7 +955,7 @@ u32 push_draw(rmanifest *m, const mdraw_params &dp)
         mpass *cur_mp = &m->passes[cur_rj->mp];
 
         // Now cull the drawable from the job based on view/pipeline if needed
-        if (!test_flags(cur_v->layer_mask, dp.layers)) continue;
+        if (!test_flags(cur_v->vmeta.layer_mask, dp.layers)) continue;
         if (cur_mp->rbp != tptr->rbp) continue;
 
         for (u32 i = 0; i < tptr->rpass_plines.size; ++i) {

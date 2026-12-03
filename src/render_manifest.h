@@ -255,10 +255,10 @@ struct mpass
         rect norm_render_area{0.0f, 0.0f, 1.0f, 1.0f};
         srect render_area;
     };
+    const void *ssbo_fill_block_userp;
 };
 
-struct mview
-{
+struct mview_meta {
     // Coordinates x,y and width/height of the viewport normalized to the framebuffer size
     // The scene is "squished" to fit
     rect_size_mode vp_size_mode{rect_size_mode::NORMALIZED};
@@ -276,19 +276,28 @@ struct mview
     u32 layer_mask;
 };
 
-struct mview_params
+struct mview
 {
-    // View
-    mview vdata;
+    mview_meta vmeta;
     mat4 view;
     mat4 proj;
     // SSBO user data
     const void *ssbo_fill_block_userp;
 };
 
+struct mview_params
+{
+    // View
+    const mview_meta *vmeta;
+    const mat4 *proj;
+    const mat4 *view;
+    // SSBO user data
+    const void *ssbo_fill_block_userp;
+};
+
 struct render_job_cb_params;
 struct platform_snapshot;
-using render_job_cb = void(const render_job_cb_params &, void *user);
+using render_job_cb = void(const render_job_cb_params &, const void *user);
 
 struct mrender_job
 {
@@ -308,7 +317,7 @@ struct mrender_job
     // Callback draw function
     render_job_cb *cb;
     // Draw function param
-    void *cb_user;
+    const void *cb_user;
 };
 
 struct mrender_job_params
@@ -317,13 +326,15 @@ struct mrender_job_params
     idx_t view;
     u32 max_draw_calls;
     render_job_cb *cb;
-    void *cb_user;
+    const void *cb_user;
 };
 
 struct rmanifest
 {
     renderer *rndr;
     u8 fif;
+    u32 sim_step;
+    s64 sim_dt_ns;
     // SSBO (for frame) user data
     const void *ssbo_fill_block_userp;
     array<rbuffer_target_fif> buffers;
@@ -339,7 +350,11 @@ struct create_rmanifest_params
     renderer *rndr;
     // Frame in flight
     u8 fif;
-    // Frame SSBO buffer data
+    // Which sim step are we rendering
+    u32 sim_step;
+    // How many ns does this step simulate (should be the sim fixed step)
+    s64 sim_dt_ns;
+    // SSBO (for frame) user data
     const void *ssbo_file_block_userp;
 };
 
@@ -355,9 +370,9 @@ struct manifest_max_counts
 
 // Draw funcs
 #ifdef USE_IMGUI
-void draw_imgui(const render_job_cb_params &, void *);
+void draw_imgui(const render_job_cb_params &, const void *);
 #endif
-void draw_geometry(const render_job_cb_params &, void *);
+void draw_geometry(const render_job_cb_params &, const void *);
 
 rmanifest *create_manifest(const create_rmanifest_params &p);
 // Records the manifest into the frame's command buffer. Called by end_render_frame - the recorded buffer is

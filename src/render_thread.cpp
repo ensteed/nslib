@@ -96,20 +96,11 @@ intern bool render_one_frame(render_thread *rt)
         return true;
     }
 
-    f64 dt = NSEC_TO_SEC(rt->cfg.fixed_timestep_ns);
-    // per_frame_render_data fd{.sim_elapsed = ss->step * dt,
-    //                   .sim_dt = (f32)dt,
-    //                   .sim_frame_count = ss->step + 1,
-    //                   .render_elapsed = NSEC_TO_SEC(ptimer_elapsed_dt(&rt->cfg.rndr->pt)),
-    //                   .render_dt = rt->cfg.rndr->pt.dt,
-    //                   .render_frame_count = rt->cfg.rndr->finished_frames + 1};
-    // ss->fill_ssbo_block_userp = nullptr;
-    // auto fssbo = &rt->cfg.rndr->desc_info.frame_ubo;
-    // if (fssbo->fill_block_userp_func && fssbo->fill_block_userp_sz > 0) {
-        
-    // }
-    // fssbo->fill_block_func()
-    create_rmanifest_params cp{.rndr = rt->cfg.rndr, .fif = fif, .ssbo_file_block_userp = ss->fill_ssbo_block_userp};
+    create_rmanifest_params cp{.rndr = rt->cfg.rndr,
+                               .fif = fif,
+                               .sim_step = ss->step,
+                               .sim_dt_ns = rt->cfg.fixed_timestep_ns,
+                               .ssbo_file_block_userp = ss->fill_ssbo_block_userp};
     rmanifest *m = create_manifest(cp);
 
     rt->cfg.build(m, *ss, *pf_ss, rt->cfg.build_user);
