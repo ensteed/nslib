@@ -282,7 +282,7 @@ rmanifest *create_manifest(const create_rmanifest_params &p)
     rmanifest *m = mem_calloc<rmanifest>(1, &p.rndr->manifest_flinear);
     m->rndr = p.rndr;
     m->fif = p.fif;
-    m->frame_sdata = p.frame_sdata;
+    m->ssbo_fill_block_userp = p.ssbo_file_block_userp;
     arr_init(&m->jobs, &p.rndr->manifest_flinear, 24);
     arr_init(&m->passes, &p.rndr->manifest_flinear, 12);
     arr_init(&m->views, &p.rndr->manifest_flinear, 12);
@@ -708,19 +708,20 @@ uvec2 get_mpass_dims(const rmanifest *m, const rbp_pass &rbpp, const mpass_slot_
     return ret;
 }
 
+
+
 bool execute_manifest(rmanifest *m)
 {
     idx_t fif = m->fif;
     auto buf = m->rndr->fifs[fif].thread_pools[0].buf;
 
-    update_frame_data(m, m->frame_sdata);
+    // Update SSBO data
+    //update_frame_data(m, m->ssbo_fill_block_userp);
 
     int err = vkr_begin_cmd_buf(buf, {});
     if (err != err_code::VKR_NO_ERROR) {
         return false;
     }
-
-    
 
     // Upload any textures that need to be uploaded
     record_pending_uploads(m->rndr, buf, fif);

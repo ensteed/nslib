@@ -157,7 +157,7 @@ VkClearValue get_vk_clear_value(const mpass_clear_value &cv, rformat tex_format)
         }
         memcpy(ret.color.int32, cv.sc.data, sizeof(svec4));
     }
-    else if (cv.type == mpass_clear_value::COLOR_TYPE_SINT) {
+    else if (cv.type == mpass_clear_value::COLOR_TYPE_UINT) {
         if (!is_uint_type(vkf)) {
             wlog("Rformat %d is not unsigned int despite clear color unsigned int", tex_format);
         }

@@ -55,6 +55,10 @@ struct sim_snapshot
     mem_arena arena;
     u32 step;
     s64 step_anchor_ns;
+    
+    // Allocated on the snapshot and filled using the renderer's frame ssbo meta fill block userp callback and block
+    // userp size. This get's passed to the fill frame ssbo block callback (from same ssbo meta struct) on the render thread
+    void *fill_ssbo_block_userp;
 
     drawable_ss_update *draw_updates;
     u32 draw_update_count;

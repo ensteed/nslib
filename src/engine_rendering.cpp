@@ -757,11 +757,15 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
     ss->step_anchor_ns = ssp.step_anchor_ns;
 
     // Viewports
-    ss->viewport_ss_count = ssp.vps.count;
-    ss->viewports = mem_alloc<viewport_ss_entry>(&ss->arena, ss->viewport_ss_count);
-    for (u32 view_i = 0; view_i < ssp.vps.count; ++view_i) {
-        auto cur_src_v = &ssp.vps.items[view_i];
-        auto cur_dst_v = &ss->viewports[view_i];
+    // We allocate a block to fit the max amount of viewports we have in the build params, but only increase the size
+    // when we actually write all of the data. This is because of the skips on invalid cam or cam tf references. This
+    // can waste a bit of mem, but that's fine. We really shouldn't have invalid entries here in the regular case.
+    // Use calloc as a safety mechanism, especially to clear the static arrays.
+    ss->viewport_ss_count = 0;
+    ss->viewports = mem_calloc<viewport_ss_entry>(ssp.vps.count, &ss->arena);
+    for (u32 src_view_i = 0; src_view_i < ssp.vps.count; ++src_view_i) {
+        auto cur_src_v = &ssp.vps.items[src_view_i];
+        auto cur_dst_v = &ss->viewports[ss->viewport_ss_count];
         cur_dst_v->rbp = find_render_blueprint(*ssp.rndr, cur_src_v->bp);
 
         cur_dst_v->vdata.layer_mask = cur_src_v->layer_mask;
@@ -775,6 +779,7 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
         // gotta allocate a chunk on the snapshot for it, copy in what the user data needs from the scene viewport ssbo
         // userp using the callback we gave to the renderer at init, then the renderer can have it.
         auto vssbo = &ssp.rndr->desc_info.view_ssbo;
+        cur_dst_v->fill_ssbo_block_userp = nullptr;
         if (vssbo->fill_block_userp_func && vssbo->fill_block_userp_sz > 0) {
             cur_dst_v->fill_ssbo_block_userp = mem_alloc(vssbo->fill_block_userp_sz, &ss->arena);
             vssbo->fill_block_userp_func(cur_dst_v->fill_ssbo_block_userp, cur_src_v->ssbo_userp);
@@ -819,9 +824,10 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
 
             // Same as we did for the viewport. Gotta allocate the userp and copy needed data into using callbacks
             auto pssbo = &ssp.rndr->desc_info.pass_ssbo;
+            dst_vp_pass->fill_ssbo_block_userp = nullptr;
             if (pssbo->fill_block_userp_func && pssbo->fill_block_userp_sz > 0) {
                 dst_vp_pass->fill_ssbo_block_userp = mem_alloc(pssbo->fill_block_userp_sz, &ss->arena);
-                pssbo->fill_block_userp_func(dst_vp_pass->fill_ssbo_block_userp, cur_src_v->ssbo_userp);
+                pssbo->fill_block_userp_func(dst_vp_pass->fill_ssbo_block_userp, src_vp_pass->ssbo_userp);
             }
 
             dst_vp_pass->targets.size = src_vp_pass->targets.size;
@@ -843,6 +849,7 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
                 }
             }
         }
+        ++ss->viewport_ss_count;
     }
 
     // Transform updates

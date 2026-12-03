@@ -324,7 +324,8 @@ struct rmanifest
 {
     renderer *rndr;
     u8 fif;
-    const void *frame_sdata;
+    // SSBO (for frame) user data
+    const void *ssbo_fill_block_userp;
     array<rbuffer_target_fif> buffers;
     array<rtexture_target_fif> textures;
     array<mpass> passes;
@@ -339,7 +340,7 @@ struct create_rmanifest_params
     // Frame in flight
     u8 fif;
     // Frame SSBO buffer data
-    const void *frame_sdata;
+    const void *ssbo_file_block_userp;
 };
 
 struct manifest_max_counts

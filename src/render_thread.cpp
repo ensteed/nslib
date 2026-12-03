@@ -97,14 +97,19 @@ intern bool render_one_frame(render_thread *rt)
     }
 
     f64 dt = NSEC_TO_SEC(rt->cfg.fixed_timestep_ns);
-    frame_ubo_data fd{.sim_elapsed = ss->step * dt,
-                      .sim_dt = (f32)dt,
-                      .sim_frame_count = ss->step + 1,
-                      .render_elapsed = NSEC_TO_SEC(ptimer_elapsed_dt(&rt->cfg.rndr->pt)),
-                      .render_dt = rt->cfg.rndr->pt.dt,
-                      .render_frame_count = rt->cfg.rndr->finished_frames + 1};
-
-    create_rmanifest_params cp{.rndr = rt->cfg.rndr, .fif = fif, .frame_sdata = &fd};
+    // per_frame_render_data fd{.sim_elapsed = ss->step * dt,
+    //                   .sim_dt = (f32)dt,
+    //                   .sim_frame_count = ss->step + 1,
+    //                   .render_elapsed = NSEC_TO_SEC(ptimer_elapsed_dt(&rt->cfg.rndr->pt)),
+    //                   .render_dt = rt->cfg.rndr->pt.dt,
+    //                   .render_frame_count = rt->cfg.rndr->finished_frames + 1};
+    // ss->fill_ssbo_block_userp = nullptr;
+    // auto fssbo = &rt->cfg.rndr->desc_info.frame_ubo;
+    // if (fssbo->fill_block_userp_func && fssbo->fill_block_userp_sz > 0) {
+        
+    // }
+    // fssbo->fill_block_func()
+    create_rmanifest_params cp{.rndr = rt->cfg.rndr, .fif = fif, .ssbo_file_block_userp = ss->fill_ssbo_block_userp};
     rmanifest *m = create_manifest(cp);
 
     rt->cfg.build(m, *ss, *pf_ss, rt->cfg.build_user);
