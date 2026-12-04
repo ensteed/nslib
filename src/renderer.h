@@ -808,6 +808,19 @@ struct deferred_free
     };
 };
 
+struct rproxy_items {
+    // assets
+    rshader_pool shaders;
+    rtechnique_pool techniques;
+    rmaterial_active_set_pool materials;
+    rgeometry_pool geometry;
+    rtexture_registry textures;
+    rresource_target_registry rtargets{};
+    // comps
+    rdrawable_pool drawables;
+    rtransform_active_set_pool transforms;
+};
+
 struct renderer
 {
     // Owned vulkan context and mem arenas used only for vulkan stuff
@@ -821,19 +834,8 @@ struct renderer
     rpipeline_cache pline_cache;
     rframebuffer_cache fb_cache;
 
-    rshader_pool shaders;
-    rtechnique_pool techniques;
-    rmaterial_active_set_pool materials;
-    rgeometry_pool geometry;
-
-    // Specialized registry for textures
-    rtexture_registry textures;
-
-    // Master list of all drawables associated with
-    rdrawable_pool drawables;
-
-    // Used to allocate transforms for the transform SSBO
-    rtransform_active_set_pool transforms;
+    // Proxy assets which give sim rhndl
+    rproxy_items pitems;
 
     // Frames in flight
     static_array<frame_context, MAX_FRAMES_IN_FLIGHT> fifs{};
@@ -858,9 +860,7 @@ struct renderer
     // Render blueprints
     hmap<rid, rblueprint_handle> blueprint_id_map{};
     slot_pool<rblueprint> blueprints{};
-
-    rresource_target_registry rtargets{};
-
+    
     // Sim thread pushes, render thread pops (see process_frame_proxy_events)
     rproxy_event_queues proxy_events{};
 

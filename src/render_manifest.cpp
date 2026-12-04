@@ -289,16 +289,16 @@ rmanifest *create_manifest(const create_rmanifest_params &p)
 
     // Initialize our manifest textures and buffers with the global ones (well, globabl to the renderer)
     arr_init(&m->textures, &p.rndr->manifest_flinear);
-    arr_resize(&m->textures, p.rndr->rtargets.textures.slots.size);
+    arr_resize(&m->textures, p.rndr->pitems.rtargets.textures.slots.size);
     for (u32 i = 0; i < m->textures.size; ++i) {
-        m->textures[i] = p.rndr->rtargets.textures.slots[i].item.frames[m->fif];
+        m->textures[i] = p.rndr->pitems.rtargets.textures.slots[i].item.frames[m->fif];
     }
 
     // Buffers
     arr_init(&m->buffers, &p.rndr->manifest_flinear);
-    arr_resize(&m->buffers, p.rndr->rtargets.buffers.slots.size);
+    arr_resize(&m->buffers, p.rndr->pitems.rtargets.buffers.slots.size);
     for (u32 i = 0; i < m->buffers.size; ++i) {
-        m->buffers[i] = p.rndr->rtargets.buffers.slots[i].item.frames[m->fif];
+        m->buffers[i] = p.rndr->pitems.rtargets.buffers.slots[i].item.frames[m->fif];
     }
 
     return m;
@@ -579,10 +579,10 @@ intern void update_manifest_pass_states(rmanifest *m, const rbp_pass &rbp_pass, 
 intern void update_global_target_state(rmanifest *m, u32 fif)
 {
     for (u32 i = 0; i < m->textures.size; ++i) {
-        m->rndr->rtargets.textures.slots[i].item.frames[fif].state = m->textures[i].state;
+        m->rndr->pitems.rtargets.textures.slots[i].item.frames[fif].state = m->textures[i].state;
     }
     for (u32 i = 0; i < m->buffers.size; ++i) {
-        m->rndr->rtargets.buffers.slots[i].item.frames[fif].state = m->buffers[i].state;
+        m->rndr->pitems.rtargets.buffers.slots[i].item.frames[fif].state = m->buffers[i].state;
     }
 }
 
@@ -797,8 +797,8 @@ bool execute_manifest(rmanifest *m)
             p.mp = mp;
             p.mv = mv;
             p.fb = fb;
-            p.geometry = &m->rndr->geometry;
-            p.materials = &m->rndr->materials.items;
+            p.geometry = &m->rndr->pitems.geometry;
+            p.materials = &m->rndr->pitems.materials.items;
             p.plines = &m->rndr->pline_cache;
             p.geom_gp = is_valid(gsg) ? &m->rndr->geom_groups[gsg] : nullptr;
             p.desc_info = &m->rndr->desc_info;
@@ -929,9 +929,9 @@ idx_t push_render_job(rmanifest *m, const mrender_job_params &p)
 u32 push_draw(rmanifest *m, const mdraw_params &dp)
 {
     u32 push_cnt{0};
-    rtechnique_info *tptr = get_slot_item(&m->rndr->techniques, dp.tech);
-    rmaterial_info *mptr = get_slot_item(&m->rndr->materials.items, dp.mat);
-    rgeom_info *gptr = get_slot_item(&m->rndr->geometry, dp.geom);
+    rtechnique_info *tptr = get_slot_item(&m->rndr->pitems.techniques, dp.tech);
+    rmaterial_info *mptr = get_slot_item(&m->rndr->pitems.materials.items, dp.mat);
+    rgeom_info *gptr = get_slot_item(&m->rndr->pitems.geometry, dp.geom);
 
     // Any of these can come back dead - the create hands the handle to the caller before the render thread has
     // placed the item, so a failed create or a failed place shows up here rather than at create time

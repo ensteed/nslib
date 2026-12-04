@@ -5,11 +5,11 @@ namespace nslib
 
 void enqueue_draws(rmanifest *m)
 {
-    for (auto s = slot_pool_begin(&m->rndr->drawables); is_valid(s); s = slot_pool_next(&m->rndr->drawables, s)) {
+    for (auto s = slot_pool_begin(&m->rndr->pitems.drawables); is_valid(s); s = slot_pool_next(&m->rndr->pitems.drawables, s)) {
         // Add a draw for each subgeom entry in the drawable
         for (u32 subg_i = 0; subg_i < s.item->items.size; ++subg_i) {
             auto cur_subg = &s.item->items[subg_i];
-            auto mat = get_slot_item(&m->rndr->materials.items, cur_subg->mat);
+            auto mat = get_slot_item(&m->rndr->pitems.materials.items, cur_subg->mat);
             if (!mat) continue;
             // Loop over the techniques
             for (u32 tech_i = 0; tech_i < mat->techs.size; ++tech_i) {
@@ -30,7 +30,7 @@ void build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapsho
     m->pf_ss = &pf_ss;
     for (u32 view_i = 0; view_i < ss.viewport_ss_count; ++view_i) {
         auto cur_v = &ss.viewports[view_i];
-        auto rtf = get_slot_item(&m->rndr->transforms.items, cur_v->tf);
+        auto rtf = get_slot_item(&m->rndr->pitems.transforms.items, cur_v->tf);
         mat4 view{};
         if (rtf) view = math::inverse(rtf->cur);
         mview_params vparams{
@@ -55,7 +55,7 @@ void build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapsho
 
             mrender_job_params jp{.pass = mpass_i,
                                   .view = mview_i,
-                                  .max_draw_calls = get_slot_used_count(m->rndr->drawables),
+                                  .max_draw_calls = get_slot_used_count(m->rndr->pitems.drawables),
                                   .cb = cur_pass->draw_func ? cur_pass->draw_func : draw_geometry,
                                   .cb_user = cur_pass->draw_func_userp};
             push_render_job(m, jp);
@@ -69,21 +69,21 @@ void apply_sim_snapshot(renderer *r, const sim_snapshot &ss)
     // Once we have destroys, they must be applied first!
     for (u32 i = 0; i < ss.tf_remove_count; ++i) {
         auto cur_h = ss.tf_removes[i].rhndl;
-        clear_slot(&r->transforms.items, cur_h);
-        bitset_clear_bit(cur_h.sid.si, r->transforms.dirty.data);
+        clear_slot(&r->pitems.transforms.items, cur_h);
+        bitset_clear_bit(cur_h.sid.si, r->pitems.transforms.dirty.data);
         for (u8 fif = 0; fif < MAX_FRAMES_IN_FLIGHT; ++fif) {
-            bitset_clear_bit(cur_h.sid.si, r->transforms.settle[fif].data);
+            bitset_clear_bit(cur_h.sid.si, r->pitems.transforms.settle[fif].data);
         }
     }
 
     for (u32 i = 0; i < ss.tf_update_count; ++i) {
         auto cur_tf = &ss.tf_updates[i];
-        auto rt = get_slot_item(&r->transforms.items, cur_tf->hndl);
+        auto rt = get_slot_item(&r->pitems.transforms.items, cur_tf->hndl);
 
         // If this rt is new we need to set cur from prev step because SSBO prev gets set to rt.cur before rt.cur is
         // updated and SSBO cur gets set to it
         if (!rt) {
-            rt = place_slot(&r->transforms.items, cur_tf->hndl);
+            rt = place_slot(&r->pitems.transforms.items, cur_tf->hndl);
             rt->cur = build_mat4_from_trs(cur_tf->prev_step);
         }
 
@@ -96,11 +96,11 @@ void apply_sim_snapshot(renderer *r, const sim_snapshot &ss)
         rt->update_step = cur_tf->step;
 
         // Set dirty bit
-        bitset_set_bit(cur_tf->hndl.sid.si, r->transforms.dirty.data);
+        bitset_set_bit(cur_tf->hndl.sid.si, r->pitems.transforms.dirty.data);
 
         // Clear all settle bits
         for (u8 fif = 0; fif < MAX_FRAMES_IN_FLIGHT; ++fif) {
-            bitset_clear_bit(cur_tf->hndl.sid.si, r->transforms.settle[fif].data);
+            bitset_clear_bit(cur_tf->hndl.sid.si, r->pitems.transforms.settle[fif].data);
         }
     }
 }

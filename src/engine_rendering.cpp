@@ -836,11 +836,11 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
                 auto dst_target = &dst_vp_pass->targets[target_i];
                 dst_target->type = src_target->type == VIEW_TARGET_TYPE_BUFFER ? mslot_target_type::BUFFER : mslot_target_type::TEXTURE;
                 if (src_target->type == VIEW_TARGET_TYPE_BUFFER) {
-                    auto b_hndl = hmap_find(&ssp.rndr->rtargets.buffer_id_map, src_target->target_id);
+                    auto b_hndl = hmap_find(&ssp.rndr->pitems.rtargets.buffer_id_map, src_target->target_id);
                     dst_target->b = b_hndl ? b_hndl->val : rbuffer_target_handle{};
                 }
                 else {
-                    auto t_hndl = hmap_find(&ssp.rndr->rtargets.texture_id_map, src_target->target_id);
+                    auto t_hndl = hmap_find(&ssp.rndr->pitems.rtargets.texture_id_map, src_target->target_id);
                     dst_target->t.hndl = t_hndl ? t_hndl->val : rtexture_target_handle{};
                     dst_target->t.clear_val.type = mpass_clear_value::COLOR_TYPE_FLOAT;
                     dst_target->t.clear_val.depth = src_target->clear_val.depth;
