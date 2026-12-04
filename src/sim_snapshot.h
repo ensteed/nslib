@@ -1,5 +1,4 @@
 #pragma once
-#include "render_shader_data.h"
 #include "renderer.h"
 
 namespace nslib
@@ -18,6 +17,7 @@ struct transform_ss_update
     transform_trs cur_step;
     // Which simulation step was this transform updated on
     u32 step;
+    void *fill_ssbo_block_userp;
 };
 
 struct viewport_ss_entry_pass

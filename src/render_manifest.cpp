@@ -687,15 +687,7 @@ intern void *get_ssbo_item_block(rmanifest *m, idx_t item_i, const desc_block_bu
     return ((u8 *)dbb.buffer.mem_info.pMappedData + buf_offset);
 }
 
-void update_transform_data(rmanifest *m, idx_t transform, const void *transform_data)
-{
-    sizet blocksz = m->rndr->desc_info.transform_ssbo.block_size;
-    sizet buf_offset = blocksz * (m->fif * m->rndr->desc_info.transform_ssbo.fif_block_count + transform);
-    void *dst = (u8 *)m->rndr->desc_info.transform_ssbo.buffer.mem_info.pMappedData + buf_offset;
-    memcpy(dst, transform_data, blocksz);
-}
-
-uvec2 get_mpass_dims(const rmanifest *m, const rbp_pass &rbpp, const mpass_slot_assignment *sa, sizet sa_count)
+intern uvec2 get_mpass_dims(const rmanifest *m, const rbp_pass &rbpp, const mpass_slot_assignment *sa, sizet sa_count)
 {
     uvec2 ret{};
     for (u32 si = 0; si < sa_count; ++si) {

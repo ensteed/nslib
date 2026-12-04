@@ -8,6 +8,7 @@
 #include "engine_rendering.h"
 #include "render_manifest.h"
 #include "render_thread.h"
+#include "render_shader_data.h"
 #include "vkr_texture_pool.h" // IWYU pragma: export
 #ifdef PROFILING_ENABLED
     #include "profiling.h"
@@ -76,7 +77,10 @@ const rpipeline_layout_cfg PL_LAYOUT_CFG{
         .block_sz = sizeof(frame_ubo_data),
         .fill_block_func = fill_frame_ubo_chunk,
     },
-    .transform_ssbo_block_sz = sizeof(transform_ssbo_data),
+    .transform{
+        .block_sz = sizeof(transform_ssbo_data),
+        .fill_block_func = fill_transform_ssbo_chunk,
+    },
     .material_ssbo_block_sz = sizeof(material_ssbo_data),
     .push_const_range_count = 0,
     .push_const_ranges = nullptr,

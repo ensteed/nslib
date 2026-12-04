@@ -587,7 +587,8 @@ struct global_descriptor_info
     ssbo_meta<per_frame_render_data> frame_ubo;
 
     // All transform data
-    desc_block_buffer transform_ssbo;
+    ssbo_meta<per_transform_render_data> transform_ssbo;
+    
     // All material data
     desc_block_buffer material_ssbo;
 };
@@ -808,7 +809,8 @@ struct deferred_free
     };
 };
 
-struct rproxy_items {
+struct rproxy_items
+{
     // assets
     rshader_pool shaders;
     rtechnique_pool techniques;
@@ -860,7 +862,7 @@ struct renderer
     // Render blueprints
     hmap<rid, rblueprint_handle> blueprint_id_map{};
     slot_pool<rblueprint> blueprints{};
-    
+
     // Sim thread pushes, render thread pops (see process_frame_proxy_events)
     rproxy_event_queues proxy_events{};
 
@@ -915,8 +917,7 @@ struct rpipeline_layout_cfg
     ssbo_cfg<per_view_render_data> view;
     ssbo_cfg<per_pass_render_data> pass;
     ssbo_cfg<per_frame_render_data> frame;
-    // We get the block count for mats/tforms from the max asset count
-    sizet transform_ssbo_block_sz;
+    ssbo_cfg<per_transform_render_data> transform;
     sizet material_ssbo_block_sz;
     u32 push_const_range_count;
     const push_constant_range *push_const_ranges;
@@ -1017,7 +1018,6 @@ rshader_handle create_rshader(renderer *rndr, const rshader_desc &sdr_info);
 rtexture_target_handle create_rtexture_target(renderer *rndr, const rtexture_target_desc &ci);
 rbuffer_target_handle create_rbuffer_target(renderer *rndr, const rbuffer_target_desc &ci);
 rmaterial_handle upsert_rmaterial(renderer *rndr, const rmaterial_desc &md);
-
 // These just give out the handle - the slot is placed and data set in the snapshot
 rdrawable_handle create_rdrawable(renderer *rndr);
 rtransform_handle create_rtransform(renderer *rndr);
@@ -1030,7 +1030,7 @@ bool destroy_rshader(renderer *rndr, const rshader_handle &hndl);
 bool destroy_rtexture_target(renderer *rndr, const rtexture_target_handle &hndl);
 bool destroy_rbuffer_target(renderer *rndr, const rbuffer_target_handle &hndl);
 bool destroy_rmaterial(renderer *rndr, const rmaterial_handle &hndl);
-
+// Comps
 bool destroy_rdrawable(renderer *rndr, const rdrawable_handle &hndl);
 bool destroy_rtransform(renderer *rndr, const rtransform_handle &hndl);
 
