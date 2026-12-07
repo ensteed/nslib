@@ -46,8 +46,8 @@ inline constexpr u32 MAX_CREATE_EVENTS_PER_FRAME = MAX_TEX_TARGET_CREATE_EVENTS_
                                                    MAX_MAT_UPSERT_EVENTS_PER_FRAME + MAX_TEX_CREATE_EVENTS_PER_FRAME +
                                                    MAX_GEOM_CREATE_EVENTS_PER_FRAME + MAX_DESTROY_EVENTS_PER_FRAME;
 inline constexpr u32 MAX_UPLOADS_PER_FRAME = MAX_TEX_CREATE_EVENTS_PER_FRAME + MAX_GEOM_CREATE_EVENTS_PER_FRAME;
-const u32 MAX_VIEWPORT_PASS_COUNT = 8;
-inline constexpr u32 MAX_MATERIAL_SSBO_BLOCK_SIZE = 256;
+inline const u32 MAX_VIEWPORT_PASS_COUNT = 8;
+inline constexpr sizet MAX_MATERIAL_SSBO_USER_DATA_SIZE = 256;
 
 inline constexpr const char *SWAPCHAIN_NAME = "swapchain";
 // Cannot be constexpr since make_rid is not

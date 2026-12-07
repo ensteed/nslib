@@ -100,7 +100,7 @@ intern bool render_one_frame(render_thread *rt)
                                .fif = fif,
                                .sim_step = ss->step,
                                .sim_dt_ns = rt->cfg.fixed_timestep_ns,
-                               .ssbo_file_block_userp = ss->fill_ssbo_block_userp};
+                               .ssbo_user_data = ss->ssbo_user_data};
     rmanifest *m = create_manifest(cp);
 
     rt->cfg.build(m, *ss, *pf_ss, rt->cfg.build_user);

@@ -460,6 +460,7 @@ struct rmaterial_desc
     rdraw_state_override_flags override_mask;
     const rtechnique_handle *techniques;
     u32 technique_count;
+    const void *ssbo_sim_user;
 };
 
 enum rtarget_texture_type
@@ -526,6 +527,15 @@ struct per_transform_render_data
     mat4 prev;
 };
 
+struct per_material_render_data
+{
+    idx_t tex_pool_idx;
+    idx_t sampler_idx;
+    idx_t tex_layer;
+    u32 use_col;
+    vec4 col;
+};
+
 struct per_pass_render_data
 {
     vec2 resolution;
@@ -542,8 +552,8 @@ struct per_frame_render_data
 };
 
 template<typename T>
-using fill_ssbo_data_cb = void(void *to_fill, const T &rd, const void *user_rndr_data);
-using fill_ssbo_data_user_param = void(void *user_rndr_data, const void *sim_user);
+using ssbo_fill_block_func = void(void *to_fill, const T &rd, const void *ssbo_user_data);
+using ssbo_capture_user_data_func = void(void *ssbo_user_data, const void *ssbo_sim_user);
 
 struct desc_block_buffer
 {
@@ -556,10 +566,10 @@ template<typename T>
 struct ssbo_meta
 {
     desc_block_buffer d;
-    fill_ssbo_data_cb<T> *fill_block_func;
-    // Size of the void * passed to fill_block
-    sizet fill_block_userp_sz;
-    fill_ssbo_data_user_param *fill_block_userp_func;
+    ssbo_fill_block_func<T> *fill_block_func;
+    // Size of the user data block passed to fill_block_func
+    sizet user_data_sz;
+    ssbo_capture_user_data_func *capture_user_data_func;
 };
 
 struct global_descriptor_info
@@ -576,21 +586,16 @@ struct global_descriptor_info
     //////////////////////////////////////////////////////
     // Filled every frame with per instance draw call data of the callers choosing
     desc_block_buffer draw_ssbo;
-
     // Filled every frame with per view data of user's choosing
     ssbo_meta<per_view_render_data> view_ssbo;
-
     // Filled every frame with per pass data of user's choosing
     ssbo_meta<per_pass_render_data> pass_ssbo;
-
     // Per frame data
     ssbo_meta<per_frame_render_data> frame_ubo;
-
     // All transform data
     ssbo_meta<per_transform_render_data> transform_ssbo;
-    
     // All material data
-    desc_block_buffer material_ssbo;
+    ssbo_meta<per_material_render_data> material_ssbo;
 };
 
 template<class T>
@@ -602,6 +607,8 @@ struct active_set_pool
     array<u64> dirty;
     // Each bit represents a single slot for each FIF
     array<u64> settle[MAX_FRAMES_IN_FLIGHT];
+    // One user_data_sz sized block per slot (from this pool's ssbo meta), indexed by handle.si * user_data_sz
+    u8 *ssbo_user_data;
 };
 
 using rshader_pool = slot_pool<rshader_info>;
@@ -675,6 +682,7 @@ struct rproxy_upsert_rmaterial_event
     rdraw_dyn_state dstate;
     rdraw_state_override_flags override_mask;
     static_array<rtechnique_handle, MAX_MATERIAL_TECHNIQUE_COUNT> techs;
+    u8 ssbo_user_data[MAX_MATERIAL_SSBO_USER_DATA_SIZE];
 };
 
 enum rproxy_destroy_event_type
@@ -901,15 +909,14 @@ struct ssbo_cfg
     sizet block_sz;
 
     // Function called on render thread to fill the SSBO block of block_sz
-    fill_ssbo_data_cb<T> *fill_block_func;
+    ssbo_fill_block_func<T> *fill_block_func;
 
-    // The user parameter passed to fill_block_func must be stored on the snapshot, so we can't just pass the sim void*
-    // directly as that is on the sim thread. Instead, we allocate a chunk on the snapshot and copy whatever is needed
-    // from sim userp to the userp that is passed to fill_block_func. fill_block_userp_func does the copy and
-    // fill_block_userp_sz is the chunk size needed - the snapshot chunk allocation is passed to fill_block_userp_func
-    // as the first parameter, and sim userp as the second parameter. This happens on the sim thread.
-    sizet fill_block_userp_sz;
-    fill_ssbo_data_user_param *fill_block_userp_func;
+    // User data passed to fill_block_func. The render thread can't touch sim memory, so the sim side pointer
+    // (ssbo_sim_user) is never passed to fill_block_func directly. Instead the renderer owns a block of user_data_sz
+    // bytes per item, and capture_user_data_func is called on the sim thread to copy whatever is needed from
+    // ssbo_sim_user (second param) in to that block (first param). Leave both zero/null if no user data is needed.
+    sizet user_data_sz;
+    ssbo_capture_user_data_func *capture_user_data_func;
 };
 
 struct rpipeline_layout_cfg
@@ -918,7 +925,7 @@ struct rpipeline_layout_cfg
     ssbo_cfg<per_pass_render_data> pass;
     ssbo_cfg<per_frame_render_data> frame;
     ssbo_cfg<per_transform_render_data> transform;
-    sizet material_ssbo_block_sz;
+    ssbo_cfg<per_material_render_data> material;
     u32 push_const_range_count;
     const push_constant_range *push_const_ranges;
 };
@@ -967,28 +974,6 @@ constexpr sizet calculate_manifest_approximate_needed_capacity(const manifest_ma
     return sizeof(rmanifest) + pass_sz + view_sz + job_sz + buffer_targets + texture_targets;
 }
 
-template<typename T>
-void init_active_set_pool(active_set_pool<T> *as, sizet capacity, mem_arena *arena)
-{
-    init_slot_pool(&as->items, capacity, arena);
-    arr_init(&as->dirty, arena, bitset_entry_count(capacity));
-    arr_resize(&as->dirty, as->dirty.capacity);
-    for (u32 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
-        arr_init(&as->settle[i], arena, bitset_entry_count(capacity));
-        arr_resize(&as->settle[i], as->settle[i].capacity);
-    }
-}
-
-template<typename T>
-void terminate_active_set_pool(active_set_pool<T> *as)
-{
-    terminate_slot_pool(&as->items);
-    arr_terminate(&as->dirty);
-    for (u32 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
-        arr_terminate(&as->settle[i]);
-    }
-}
-
 rformat get_swapchain_format(renderer *rnd);
 idx_t push_geometry_stream_group(renderer *rndr, const geometry_stream_group_desc &desc);
 idx_t find_geometry_stream_group(renderer *rndr, rid group_id);
@@ -1033,6 +1018,12 @@ bool destroy_rmaterial(renderer *rndr, const rmaterial_handle &hndl);
 // Comps
 bool destroy_rdrawable(renderer *rndr, const rdrawable_handle &hndl);
 bool destroy_rtransform(renderer *rndr, const rtransform_handle &hndl);
+
+template<typename T>
+void *get_ssbo_user_data_block(active_set_pool<T> *aset, const slot_handle<T> &hndl, sizet user_data_sz)
+{
+    return aset->ssbo_user_data ? &aset->ssbo_user_data[hndl.sid.si * user_data_sz] : nullptr;
+}
 
 // These should be called from the sim thread only - the id maps are updated by the create/destroy calls above, so a
 // target is findable as soon as it is created

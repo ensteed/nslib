@@ -136,6 +136,14 @@ struct raster_state
     vec3 depth_bias;
 };
 
+pup_func(raster_state)
+{
+    pup_member(rmask);
+    pup_enum_member(stencil_mode, u32, sm);
+    pup_member(blend_constants);
+    pup_member(depth_bias);
+}
+
 enum polygon_mode
 {
     POLYGON_MODE_FILL,
@@ -209,12 +217,20 @@ struct material
 
     // Handle given back by renderer
     rmaterial_handle rhndl;
+
+    // Optional and owned by the sim side. On upsert_rmaterial (so re-register to refresh), this pointer is handed to the material SSBO's
+    // capture_user_data_func (sim thread), which copies whatever it needs into a fixed size block owned by the renderer. That copy - never
+    // this pointer - is what fill_block_func receives on the render thread. Ignored if the material SSBO is configured with a user_data_sz
+    // of 0.
+    void *ssbo_sim_user;
 };
 
 pup_func(material)
 {
     pup_member(col);
     pup_member(techniques);
+    pup_member(overrides);
+    pup_member(override_mask);
     pup_member(textures);
 }
 

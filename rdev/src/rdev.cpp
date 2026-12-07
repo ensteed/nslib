@@ -67,21 +67,24 @@ constexpr u32 MAX_INSTANCES = 500;
 const rpipeline_layout_cfg PL_LAYOUT_CFG{
     .view{
         .block_sz = sizeof(view_ssbo_data),
-        .fill_block_func = fill_view_ssbo_chunk,
+        .fill_block_func = fill_view_ssbo_block,
     },
     .pass{
         .block_sz = sizeof(pass_ssbo_data),
-        .fill_block_func = fill_pass_ssbo_chunk,
+        .fill_block_func = fill_pass_ssbo_block,
     },
     .frame{
         .block_sz = sizeof(frame_ubo_data),
-        .fill_block_func = fill_frame_ubo_chunk,
+        .fill_block_func = fill_frame_ubo_block,
     },
     .transform{
         .block_sz = sizeof(transform_ssbo_data),
-        .fill_block_func = fill_transform_ssbo_chunk,
+        .fill_block_func = fill_transform_ssbo_block,
     },
-    .material_ssbo_block_sz = sizeof(material_ssbo_data),
+    .material{
+        .block_sz = sizeof(material_ssbo_data),
+        .fill_block_func = fill_material_ssbo_block,
+    },
     .push_const_range_count = 0,
     .push_const_ranges = nullptr,
 };

@@ -303,7 +303,7 @@ intern void terminate_global_descriptor_info(renderer *rndr)
     // Terminate our default descriptor layout sets
     ilog("Terminating global desc info");
     vkr_terminate_desc_pool(rndr->desc_info.pool, &rndr->vk);
-    vkr_terminate_buffer(&rndr->desc_info.material_ssbo.buffer, &rndr->vk);
+    vkr_terminate_buffer(&rndr->desc_info.material_ssbo.d.buffer, &rndr->vk);
     vkr_terminate_buffer(&rndr->desc_info.transform_ssbo.d.buffer, &rndr->vk);
     vkr_terminate_buffer(&rndr->desc_info.frame_ubo.d.buffer, &rndr->vk);
     vkr_terminate_buffer(&rndr->desc_info.pass_ssbo.d.buffer, &rndr->vk);
@@ -410,10 +410,35 @@ intern sizet set_ssbo_meta_from_config(ssbo_meta<T> *meta, u32 count, const ssbo
     meta->d.block_size = cfg.block_sz;
     meta->d.fif_block_count = count;
     meta->fill_block_func = cfg.fill_block_func;
-    meta->fill_block_userp_sz = cfg.fill_block_userp_sz;
-    meta->fill_block_userp_func = cfg.fill_block_userp_func;
+    meta->user_data_sz = cfg.user_data_sz;
+    meta->capture_user_data_func = cfg.capture_user_data_func;
     return buf_fif_sz;
 };
+
+template<typename T>
+intern void init_active_set_pool(active_set_pool<T> *as, sizet capacity, sizet user_data_sz, mem_arena *arena)
+{
+    init_slot_pool(&as->items, capacity, arena);
+    arr_init(&as->dirty, arena, bitset_entry_count(capacity));
+    arr_resize(&as->dirty, as->dirty.capacity);
+    for (u32 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+        arr_init(&as->settle[i], arena, bitset_entry_count(capacity));
+        arr_resize(&as->settle[i], as->settle[i].capacity);
+    }
+    as->ssbo_user_data = mem_alloc<u8>(arena, capacity * user_data_sz);
+}
+
+template<typename T>
+intern void terminate_active_set_pool(active_set_pool<T> *as)
+{
+    auto ar = as->dirty.arena;
+    terminate_slot_pool(&as->items);
+    arr_terminate(&as->dirty);
+    for (u32 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+        arr_terminate(&as->settle[i]);
+    }
+    mem_free(as->ssbo_user_data, ar);
+}
 
 intern b8 init_global_descriptor_info(renderer *rndr,
                                       const rpipeline_layout_cfg &dip,
@@ -428,7 +453,8 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     asrt(dip.view.block_sz % 16 == 0);
     asrt(dip.pass.block_sz % 16 == 0);
     asrt(dip.transform.block_sz % 16 == 0);
-    asrt(dip.material_ssbo_block_sz % 16 == 0);
+    asrt(dip.material.block_sz % 16 == 0);
+    asrt(dip.material.user_data_sz <= MAX_MATERIAL_SSBO_USER_DATA_SIZE);
     // Absolute requirement for uniform buffers
     asrt(dip.frame.block_sz % 16 == 0);
     // Limit our ranges - we can always increase this number if we needed but right now it's unnecessary
@@ -538,12 +564,11 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     //////////////////////////
     // Create material SSBO //
     //////////////////////////
-    sizet mat_buf_fif_sz = dip.material_ssbo_block_sz * ac.materials;
-    rndr->desc_info.material_ssbo.block_size = dip.material_ssbo_block_sz;
-    rndr->desc_info.material_ssbo.fif_block_count = ac.materials;
+    sizet mat_buf_fif_sz = set_ssbo_meta_from_config(&rndr->desc_info.material_ssbo, ac.materials, dip.material);
     b_cfg.buffer_size = mat_buf_fif_sz * MAX_FRAMES_IN_FLIGHT;
     b_cfg.vma_alloc_name = "material_ssbo";
-    if (!vkr_init_buffer(&rndr->desc_info.material_ssbo.buffer, b_cfg)) {
+    result = vkr_init_buffer(&rndr->desc_info.material_ssbo.d.buffer, b_cfg);
+    if (result != err_code::VKR_NO_ERROR) {
         terminate_global_descriptor_info(rndr);
         return false;
     }
@@ -632,7 +657,7 @@ intern b8 init_global_descriptor_info(renderer *rndr,
 
         // Material SSBO
         bi = bi_offset + RDSET_MAIN_DATA_BINDING_MATERIAL_SSBO;
-        buffer_infos[bi].buffer = rndr->desc_info.material_ssbo.buffer.hndl;
+        buffer_infos[bi].buffer = rndr->desc_info.material_ssbo.d.buffer.hndl;
         buffer_infos[bi].offset = fif_i * mat_buf_fif_sz;
         buffer_infos[bi].range = mat_buf_fif_sz;
     }
@@ -774,10 +799,10 @@ intern void init_rproxy_items(rproxy_items *pitems, const renderer_cfg &rcfg, me
 {
     init_slot_pool(&pitems->shaders, rcfg.acounts.shaders, &arenas->free_list);
     init_slot_pool(&pitems->techniques, rcfg.acounts.techniques, &arenas->free_list);
-    init_active_set_pool(&pitems->materials, rcfg.acounts.materials, &arenas->free_list);
+    init_active_set_pool(&pitems->materials, rcfg.acounts.materials, rcfg.desc.material.block_sz, &arenas->free_list);
     init_slot_pool(&pitems->geometry, rcfg.acounts.geometries, &arenas->free_list);
     init_slot_pool(&pitems->drawables, rcfg.acounts.drawables, &arenas->free_list);
-    init_active_set_pool(&pitems->transforms, rcfg.acounts.transforms, &arenas->free_list);
+    init_active_set_pool(&pitems->transforms, rcfg.acounts.transforms, rcfg.desc.transform.user_data_sz, &arenas->free_list);
     rtexture_regisitry_cfg cfg{
         .persist_fl = &arenas->free_list,
         .scratch_stack = &arenas->stack,
@@ -791,7 +816,8 @@ intern void init_rproxy_items(rproxy_items *pitems, const renderer_cfg &rcfg, me
 
 intern void terminate_rproxy_items(rproxy_items *pitems, vkr_context *vk)
 {
-    ilog("Terminating render resources...\n%lu geoms, %lu textures, %lu mats, %lu techniques, %lu shdrs, %lu rtextargets, %lu rbuftargets, %lu drawables, %lu transforms",
+    ilog("Terminating render resources...\n%lu geoms, %lu textures, %lu mats, %lu techniques, %lu shdrs, %lu rtextargets, %lu rbuftargets, "
+         "%lu drawables, %lu transforms",
          get_slot_used_count(pitems->geometry),
          get_slot_used_count(pitems->textures),
          get_slot_used_count(pitems->materials.items),
@@ -804,7 +830,7 @@ intern void terminate_rproxy_items(rproxy_items *pitems, vkr_context *vk)
 
     // Texture and buffer targets
     terminate_resource_target_registry(&pitems->rtargets, vk);
-    
+
     // Geometries
     for (auto iter = slot_pool_begin(&pitems->geometry); is_valid(iter); iter = slot_pool_next(&pitems->geometry, iter)) {
         terminate_geometry(iter.item);
@@ -1104,16 +1130,20 @@ intern void process_rmaterial_upsert_event(renderer *rndr, const rproxy_upsert_r
     strncpy(mat->name, ev.name, SMALL_STR_LEN - 1);
     mat->dstate = ev.dstate;
     mat->override_mask = ev.override_mask;
-    // for (u8 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
-    //     rndr->materials.dirty[i] |=
-    // }
-
-    // mat->fif_mask = (1 << MAX_FRAMES_IN_FLIGHT) - 1;
-    // if (mat->active == INVALID_IDX) {
-    //     mat->active = rndr->materials.active_set.size;
-    //     arr_emplace_back(&rndr->materials.active_set, ev.hndl.sid.si);
-    // }
     arr_copy(&mat->techs, &ev.techs);
+
+    // Copy ssbo extra data. If none then user_data_sz will be zero and ssbo_block will be nullptr
+    auto user_data_sz = rndr->desc_info.material_ssbo.user_data_sz;
+    void *ssbo_block = get_ssbo_user_data_block(&rndr->pitems.materials, ev.hndl, user_data_sz);
+    memcpy(ssbo_block, ev.ssbo_user_data, user_data_sz);
+
+    // Set dirty bit
+    bitset_set_bit(ev.hndl.sid.si, rndr->pitems.materials.dirty.data);
+
+    // Clear all settle bits
+    for (u8 fif = 0; fif < MAX_FRAMES_IN_FLIGHT; ++fif) {
+        bitset_clear_bit(ev.hndl.sid.si, rndr->pitems.materials.settle[fif].data);
+    }
 }
 
 intern void process_rtechnique_create_event(renderer *rndr, const rproxy_create_rtechnique_event &ev)
@@ -1394,10 +1424,13 @@ intern void process_destroy_geom_event(renderer *rndr, const rgeom_handle &hndl,
 
 intern void process_destroy_mat_event(renderer *rndr, const rmaterial_handle &hndl)
 {
-    // TODO: Need to remove from active set as well
     auto item = get_slot_item(&rndr->pitems.materials.items, hndl);
     asrt(item);
     clear_slot(&rndr->pitems.materials.items, hndl);
+    bitset_clear_bit(hndl.sid.si, rndr->pitems.materials.dirty.data);
+    for (u8 fif = 0; fif < MAX_FRAMES_IN_FLIGHT; ++fif) {
+        bitset_clear_bit(hndl.sid.si, rndr->pitems.materials.settle[fif].data);
+    }
 }
 
 intern void process_rproxy_destroy_event(renderer *rndr, idx_t fif)
@@ -1957,6 +1990,13 @@ rmaterial_handle upsert_rmaterial(renderer *rndr, const rmaterial_desc &md)
     ev.dstate = md.dstate;
     ev.override_mask = md.override_mask;
     arr_copy(&ev.techs, md.techniques, md.technique_count);
+
+    auto mssbo = &rndr->desc_info.material_ssbo;
+    if (mssbo->user_data_sz > 0) {
+        asrt(mssbo->capture_user_data_func);
+        mssbo->capture_user_data_func(ev.ssbo_user_data, md.ssbo_sim_user);
+    }
+
     asrt(spsc_push(&rndr->proxy_events.rmat_upsert_q, ev));
     asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_UPSERT_RMAT));
     return hndl;
@@ -2146,7 +2186,6 @@ bool destroy_rdrawable(renderer *rndr, const rdrawable_handle &hndl)
 
 bool destroy_rtransform(renderer *rndr, const rtransform_handle &hndl)
 {
-    // TODO Handle with snapshot inclusion
     return free_slot(&rndr->pitems.transforms.items, hndl);
 }
 

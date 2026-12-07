@@ -234,7 +234,7 @@ struct mpass_params
     };
     mpass_slot_assignment *assignments;
     sizet assignment_count;
-    const void *ssbo_fill_block_userp;
+    const void *ssbo_user_data;
 };
 
 struct mpass
@@ -255,7 +255,7 @@ struct mpass
         rect norm_render_area{0.0f, 0.0f, 1.0f, 1.0f};
         srect render_area;
     };
-    const void *ssbo_fill_block_userp;
+    const void *ssbo_user_data;
 };
 
 struct mview_meta {
@@ -282,7 +282,7 @@ struct mview
     mat4 view;
     mat4 proj;
     // SSBO user data
-    const void *ssbo_fill_block_userp;
+    const void *ssbo_user_data;
 };
 
 struct mview_params
@@ -292,7 +292,7 @@ struct mview_params
     const mat4 *proj;
     const mat4 *view;
     // SSBO user data
-    const void *ssbo_fill_block_userp;
+    const void *ssbo_user_data;
 };
 
 struct render_job_cb_params;
@@ -336,7 +336,7 @@ struct rmanifest
     u32 sim_step;
     s64 sim_dt_ns;
     // SSBO (for frame) user data
-    const void *ssbo_fill_block_userp;
+    const void *ssbo_user_data;
     array<rbuffer_target_fif> buffers;
     array<rtexture_target_fif> textures;
     array<mpass> passes;
@@ -355,7 +355,7 @@ struct create_rmanifest_params
     // How many ns does this step simulate (should be the sim fixed step)
     s64 sim_dt_ns;
     // SSBO (for frame) user data
-    const void *ssbo_file_block_userp;
+    const void *ssbo_user_data;
 };
 
 struct manifest_max_counts

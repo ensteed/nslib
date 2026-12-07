@@ -282,7 +282,7 @@ rmanifest *create_manifest(const create_rmanifest_params &p)
     rmanifest *m = mem_calloc<rmanifest>(1, &p.rndr->manifest_flinear);
     m->rndr = p.rndr;
     m->fif = p.fif;
-    m->ssbo_fill_block_userp = p.ssbo_file_block_userp;
+    m->ssbo_user_data = p.ssbo_user_data;
     arr_init(&m->jobs, &p.rndr->manifest_flinear, 24);
     arr_init(&m->passes, &p.rndr->manifest_flinear, 12);
     arr_init(&m->views, &p.rndr->manifest_flinear, 12);
@@ -700,7 +700,7 @@ intern uvec2 get_mpass_dims(const rmanifest *m, const rbp_pass &rbpp, const mpas
     return ret;
 }
 
-intern void update_ssbo_chunks(rmanifest *m)
+intern void update_ssbo_blocks(rmanifest *m)
 {
     // Update frame SSBO data
     f64 dt = NSEC_TO_SEC(m->sim_dt_ns);
@@ -713,7 +713,7 @@ intern void update_ssbo_chunks(rmanifest *m)
     auto frame_ubo = &m->rndr->desc_info.frame_ubo;
     auto ssbo_block = get_ssbo_item_block(m, 0, frame_ubo->d);
     asrt(frame_ubo->fill_block_func);
-    frame_ubo->fill_block_func(ssbo_block, fd, m->ssbo_fill_block_userp);
+    frame_ubo->fill_block_func(ssbo_block, fd, m->ssbo_user_data);
 
     // Update view ssbo data
     auto view_ssbo = &m->rndr->desc_info.view_ssbo;
@@ -721,7 +721,7 @@ intern void update_ssbo_chunks(rmanifest *m)
     for (idx_t view_i = 0; view_i < m->views.size; ++view_i) {
         auto cur_v = &m->views[view_i];
         auto ssbo_block = get_ssbo_item_block(m, view_i, view_ssbo->d);
-        view_ssbo->fill_block_func(view_ssbo, {.proj = cur_v->proj, .view = cur_v->view}, cur_v->ssbo_fill_block_userp);
+        view_ssbo->fill_block_func(view_ssbo, {.proj = cur_v->proj, .view = cur_v->view}, cur_v->ssbo_user_data);
     }
 
     // Update pass ssbo data
@@ -730,7 +730,7 @@ intern void update_ssbo_chunks(rmanifest *m)
     for (idx_t pass_i = 0; pass_i < m->passes.size; ++pass_i) {
         auto cur_p = &m->passes[pass_i];
         auto ssbo_block = get_ssbo_item_block(m, pass_i, pass_ssbo->d);
-        pass_ssbo->fill_block_func(pass_ssbo, {.resolution = cur_p->dims}, cur_p->ssbo_fill_block_userp);
+        pass_ssbo->fill_block_func(pass_ssbo, {.resolution = cur_p->dims}, cur_p->ssbo_user_data);
     }
 }
 
@@ -739,7 +739,7 @@ bool execute_manifest(rmanifest *m)
     idx_t fif = m->fif;
     auto buf = m->rndr->fifs[fif].thread_pools[0].buf;
 
-    update_ssbo_chunks(m);
+    update_ssbo_blocks(m);
 
     int err = vkr_begin_cmd_buf(buf, {});
     if (err != err_code::VKR_NO_ERROR) {
@@ -877,7 +877,7 @@ idx_t push_pass(rmanifest *m, const mpass_params &p)
 
     // Calculate pass dims - framebuffer will use this directly
     added_p->dims = get_mpass_dims(m, *rbpp, added_p->slot_assignments.data, added_p->slot_assignments.size);
-    added_p->ssbo_fill_block_userp = p.ssbo_fill_block_userp;
+    added_p->ssbo_user_data = p.ssbo_user_data;
     return pind;
 }
 
@@ -898,7 +898,7 @@ u32 push_slot_assignment(rmanifest *m, idx_t mpass_i, const mpass_slot_assignmen
 idx_t push_view(rmanifest *m, const mview_params &p)
 {
     idx_t mview = (idx_t)m->views.size;
-    arr_emplace_back(&m->views, *p.vmeta, *p.proj, *p.view, p.ssbo_fill_block_userp);
+    arr_emplace_back(&m->views, *p.vmeta, *p.proj, *p.view, p.ssbo_user_data);
     return mview;
 }
 

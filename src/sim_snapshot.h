@@ -17,7 +17,9 @@ struct transform_ss_update
     transform_trs cur_step;
     // Which simulation step was this transform updated on
     u32 step;
-    void *fill_ssbo_block_userp;
+    // Same as the pass/view ssbo_user_data below, but for the transform ssbo. Copied in to the renderer's transform user
+    // data pool when the snapshot is applied.
+    void *ssbo_user_data;
 };
 
 struct viewport_ss_entry_pass
@@ -30,9 +32,9 @@ struct viewport_ss_entry_pass
     render_job_cb *draw_func; // optional; invalid = use the pass default
     void *draw_func_userp;
     
-    // Allocated on the snapshot and filled using the renderer's pass ssbo meta fill block userp callback and block
-    // userp size. This get's passed to the fill pass ssbo block callback (from same ssbo meta struct) on the render thread
-    void *fill_ssbo_block_userp;
+    // Allocated on the snapshot arena (pass ssbo user_data_sz bytes) and filled by the pass ssbo capture_user_data_func on the sim thread.
+    // Passed to the pass ssbo fill_block_func on the render thread. Null if user_data_sz is 0.
+    void *ssbo_user_data;
 };
 
 struct viewport_ss_entry
@@ -43,9 +45,9 @@ struct viewport_ss_entry
     rtransform_handle tf;
     static_array<viewport_ss_entry_pass, MAX_VIEWPORT_PASS_COUNT> passes;
     
-    // Allocated on the snapshot and filled using the renderer's view ssbo meta fill block userp callback and block
-    // userp size. This get's passed to the fill view ssbo block callback (from same ssbo meta struct) on the render thread
-    void *fill_ssbo_block_userp;
+    // Allocated on the snapshot arena (view ssbo user_data_sz bytes) and filled by the view ssbo capture_user_data_func on the sim thread.
+    // Passed to the view ssbo fill_block_func on the render thread. Null if user_data_sz is 0.
+    void *ssbo_user_data;
 };
 
 struct transform_ss_removal
@@ -60,9 +62,9 @@ struct sim_snapshot
     u32 step;
     s64 step_anchor_ns;
     
-    // Allocated on the snapshot and filled using the renderer's frame ssbo meta fill block userp callback and block
-    // userp size. This get's passed to the fill frame ssbo block callback (from same ssbo meta struct) on the render thread
-    void *fill_ssbo_block_userp;
+    // Allocated on the snapshot arena (frame ssbo user_data_sz bytes) and filled by the frame ssbo capture_user_data_func on the sim
+    // thread. Passed to the frame ssbo fill_block_func on the render thread. Null if user_data_sz is 0.
+    void *ssbo_user_data;
 
     drawable_ss_update *draw_updates;
     u32 draw_update_count;

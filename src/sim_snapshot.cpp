@@ -37,7 +37,7 @@ void build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapsho
             .vmeta = &cur_v->vdata,
             .proj = &cur_v->proj,
             .view = &view,
-            .ssbo_fill_block_userp = cur_v->fill_ssbo_block_userp,
+            .ssbo_user_data = cur_v->ssbo_user_data,
         };
 
         idx_t mview_i = push_view(m, vparams);
@@ -49,7 +49,7 @@ void build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapsho
                 .norm_render_area = cur_pass->rndr_area,
                 .assignments = cur_pass->targets.data,
                 .assignment_count = cur_pass->targets.size,
-                .ssbo_fill_block_userp = cur_pass->fill_ssbo_block_userp,
+                .ssbo_user_data = cur_pass->ssbo_user_data,
             };
             auto mpass_i = push_pass(m, mp);
 
@@ -94,6 +94,11 @@ void apply_sim_snapshot(renderer *r, const sim_snapshot &ss)
         rt->prev_step = cur_tf->prev_step;
         rt->cur_step = cur_tf->cur_step;
         rt->update_step = cur_tf->step;
+
+        // Copy ssbo extra data. If none then user_data_sz will be zero and ssbo_block will be nullptr
+        auto user_data_sz = r->desc_info.transform_ssbo.user_data_sz;
+        void* ssbo_block = get_ssbo_user_data_block(&r->pitems.transforms, cur_tf->hndl, user_data_sz);
+        memcpy(ssbo_block, cur_tf->ssbo_user_data, user_data_sz);
 
         // Set dirty bit
         bitset_set_bit(cur_tf->hndl.sid.si, r->pitems.transforms.dirty.data);

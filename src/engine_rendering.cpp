@@ -568,6 +568,7 @@ bool register_material(renderer *rndr, material *mat, const technique_pool &tpoo
         techniques[i] = rt.item ? rt.item->rhndl : rtechnique_handle{};
     }
     mdesc.techniques = techniques;
+    mdesc.ssbo_sim_user = mat->ssbo_sim_user;
     mat->rhndl = upsert_rmaterial(rndr, mdesc);
     mem_free(techniques, scratch);
     return get_and_log_upload_asset_result(mat);
@@ -766,25 +767,6 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
     for (u32 src_view_i = 0; src_view_i < ssp.vps.count; ++src_view_i) {
         auto cur_src_v = &ssp.vps.items[src_view_i];
         auto cur_dst_v = &ss->viewports[ss->viewport_ss_count];
-        cur_dst_v->rbp = find_render_blueprint(*ssp.rndr, cur_src_v->bp);
-
-        cur_dst_v->vdata.layer_mask = cur_src_v->layer_mask;
-        cur_dst_v->vdata.scissor_size_mode = rect_size_mode::NORMALIZED;
-        cur_dst_v->vdata.norm_scissor = cur_src_v->scissor;
-        cur_dst_v->vdata.vp_size_mode = rect_size_mode::NORMALIZED;
-        cur_dst_v->vdata.vp = cur_src_v->vp;
-        cur_dst_v->vdata.vp_depth_min_max = cur_src_v->depth_mm;
-
-        // Setup user parameter that gets sent to the fill view ssbo block callback. It runs on the render thread, so we
-        // gotta allocate a chunk on the snapshot for it, copy in what the user data needs from the scene viewport ssbo
-        // userp using the callback we gave to the renderer at init, then the renderer can have it.
-        auto vssbo = &ssp.rndr->desc_info.view_ssbo;
-        cur_dst_v->fill_ssbo_block_userp = nullptr;
-        if (vssbo->fill_block_userp_func && vssbo->fill_block_userp_sz > 0) {
-            cur_dst_v->fill_ssbo_block_userp = mem_alloc(vssbo->fill_block_userp_sz, &ss->arena);
-            vssbo->fill_block_userp_func(cur_dst_v->fill_ssbo_block_userp, cur_src_v->ssbo_userp);
-        }
-
         auto camtf_idx = find_transform(*tf_tbl, cur_src_v->camera);
         auto camc_idx = find_camera(*camt, cur_src_v->camera);
 
@@ -796,6 +778,26 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
             wlog("Skipping camera with entity id %u as it has no camera component", cur_src_v->camera);
             continue;
         }
+
+        // Setup user parameter that gets sent to the fill view ssbo block callback. It runs on the render thread, so we
+        // gotta allocate a chunk on the snapshot for it, copy in what the user data needs from the scene viewport
+        // ssbo_sim_user using the capture callback we gave to the renderer at init, then the renderer can have it.
+        auto vssbo = &ssp.rndr->desc_info.view_ssbo;
+        cur_dst_v->ssbo_user_data = nullptr;
+        if (vssbo->capture_user_data_func && vssbo->user_data_sz > 0) {
+            cur_dst_v->ssbo_user_data = mem_alloc(vssbo->user_data_sz, &ss->arena);
+            vssbo->capture_user_data_func(cur_dst_v->ssbo_user_data, cur_src_v->ssbo_sim_user);
+        }
+
+        cur_dst_v->vdata.layer_mask = cur_src_v->layer_mask;
+        cur_dst_v->vdata.scissor_size_mode = rect_size_mode::NORMALIZED;
+        cur_dst_v->vdata.norm_scissor = cur_src_v->scissor;
+        cur_dst_v->vdata.vp_size_mode = rect_size_mode::NORMALIZED;
+        cur_dst_v->vdata.vp = cur_src_v->vp;
+        cur_dst_v->vdata.vp_depth_min_max = cur_src_v->depth_mm;
+
+        // Render blueprint
+        cur_dst_v->rbp = find_render_blueprint(*ssp.rndr, cur_src_v->bp);
 
         auto camtf = get_transform(*tf_tbl, camtf_idx);
         cur_dst_v->tf = camtf->rhndl;
@@ -822,12 +824,13 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
             dst_vp_pass->rbpp = src_vp_pass->bp_pass;
             dst_vp_pass->rndr_area = src_vp_pass->render_area;
 
-            // Same as we did for the viewport. Gotta allocate the userp and copy needed data into using callbacks
+            // Same as we did for the viewport. Gotta allocate the user data and copy needed data into using callbacks
             auto pssbo = &ssp.rndr->desc_info.pass_ssbo;
-            dst_vp_pass->fill_ssbo_block_userp = nullptr;
-            if (pssbo->fill_block_userp_func && pssbo->fill_block_userp_sz > 0) {
-                dst_vp_pass->fill_ssbo_block_userp = mem_alloc(pssbo->fill_block_userp_sz, &ss->arena);
-                pssbo->fill_block_userp_func(dst_vp_pass->fill_ssbo_block_userp, src_vp_pass->ssbo_userp);
+            dst_vp_pass->ssbo_user_data = nullptr;
+            if (pssbo->user_data_sz > 0) {
+                asrt(pssbo->capture_user_data_func);
+                dst_vp_pass->ssbo_user_data = mem_alloc(pssbo->user_data_sz, &ss->arena);
+                pssbo->capture_user_data_func(dst_vp_pass->ssbo_user_data, src_vp_pass->ssbo_sim_user);
             }
 
             dst_vp_pass->targets.size = src_vp_pass->targets.size;
@@ -868,6 +871,14 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
             dst->cur_step = src->world;
             dst->hndl = src->rhndl;
             dst->step = src->step_updated;
+
+            auto tssbo = &ssp.rndr->desc_info.transform_ssbo;
+            dst->ssbo_user_data = nullptr;
+            if (tssbo->user_data_sz > 0) {
+                asrt(tssbo->capture_user_data_func);
+                dst->ssbo_user_data = mem_alloc(tssbo->user_data_sz, &ss->arena);
+                tssbo->capture_user_data_func(dst->ssbo_user_data, src->ssbo_sim_user);
+            }
 
             unset_flags(word, make_flag(bit));
             ++tf_update_i;
