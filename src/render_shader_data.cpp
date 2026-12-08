@@ -1,4 +1,5 @@
 #include "render_shader_data.h"
+#include "engine_rendering.h"
 #include "renderer.h"
 
 namespace nslib
@@ -11,14 +12,33 @@ void fill_transform_ssbo_block(void *ssbo_item, const per_transform_render_data 
     ssbo_ptr->prev_model = rd.prev;
 }
 
-void fill_material_ssbo_block(void *ssbo_item, const per_material_render_data &rd, const void *ssbo_user_data)
+void fill_material_ssbo_block(void *ssbo_item, const per_material_render_data &rd, const void *user)
 {
     auto ssbo_ptr = (material_ssbo_data *)ssbo_item;
-    ssbo_ptr->tex_pool_idx = rd.tex_pool_idx;
-    ssbo_ptr->sampler_idx = rd.sampler_idx;
-    ssbo_ptr->tex_layer = rd.tex_layer;
-    ssbo_ptr->use_col = rd.use_col;
-    ssbo_ptr->col = rd.col;
+    auto ssbo_user = (material_ssbo_user_data*)user;
+
+    memset(ssbo_ptr->textures, 0, sizeof(ssbo_ptr->textures));
+
+    // Set all pools to invalid idx which indicates nothing is assigned to it
+    for (u32 i = 0; i < MAT_SAMPLER_SLOT_COUNT; ++i) {
+        ssbo_ptr->textures[i].pool = INVALID_IDX;
+    }
+
+    // Now go through and assign textures using slot
+    for (u32 i = 0; i < rd.texture_count; ++i) {
+        auto src = &rd.textures[i];
+        auto dst = &ssbo_ptr->textures[src->slot];
+        if (src->src_type == RMATERIAL_TEXTURE_SOURCE_TYPE_ASSET) {
+            dst->pool = src->asset_rhndl.pool_idx;
+            dst->layer = src->asset_rhndl.hndl.sid.si;
+            dst->sampler = src->sampler_type;
+        }
+        else {
+            wlog("Not implemented");
+        }
+
+    }
+    ssbo_ptr->col = ssbo_user->col;
 }
 
 void fill_view_ssbo_block(void *ssbo_item, const per_view_render_data &rd, const void *)

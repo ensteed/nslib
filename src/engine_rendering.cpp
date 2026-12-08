@@ -45,13 +45,34 @@ intern rstencil_op_state get_stencil_op_state(stencil_mode mode)
     return ret;
 }
 
-intern idx_t get_rsampler(mat_sampler_type stype)
+intern rsampler_type get_rsampler(mat_sampler_type stype)
 {
     switch (stype) {
     case (MAT_SAMPLER_TYPE_LINEAR_REPEAT):
         return RSAMPLER_TYPE_LINEAR_REPEAT;
     default:
-        return INVALID_IDX;
+        return RSAMPLER_TYPE_INVALID;
+    }
+}
+
+intern rmaterial_texture_source_type get_rmat_texture_source(mat_texture_source src_type)
+{
+    switch (src_type) {
+    case (MAT_TEXTURE_SOURCE_ASSET):
+        return RMATERIAL_TEXTURE_SOURCE_TYPE_ASSET;
+    case (MAT_TEXTURE_SOURCE_TARGET):
+        return RMATERIAL_TEXTURE_SOURCE_TYPE_TARGET;
+    }
+}
+
+intern void set_rmat_desc_tinfo_handle(rmaterial_texture_info *tinf, const rid &id, const texture_pool &txpool)
+{
+    if (tinf->src_type == RMATERIAL_TEXTURE_SOURCE_TYPE_ASSET) {
+        auto asset = find_asset(txpool, id);
+        tinf->asset_rhndl = asset.item ? asset.item->rhndl : rtexture_handle{};
+    }
+    else {
+        tinf->target_rhndl = rtexture_target_handle{};
     }
 }
 
@@ -553,13 +574,39 @@ u32 unregister_techniques(renderer *rndr, technique *const techs[], u32 count)
     return cnt;
 }
 
-bool register_material(renderer *rndr, material *mat, const technique_pool &tpool, mem_arena *scratch)
+void capture_material_ssbo_user_data(void *user_data, const void *vmat)
+{
+    auto mat = (const material *)vmat;
+    auto ud = (material_ssbo_user_data *)user_data;
+    ud->col = mat->col;
+}
+
+bool register_material(renderer *rndr, material *mat, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch)
 {
     rmaterial_desc mdesc{};
     mdesc.name = ls(mat->name);
     mdesc.dstate = get_dynamic_state(*mat);
     mdesc.hndl = mat->rhndl;
     mdesc.override_mask = get_dynamic_state_override_flags(mat->override_mask);
+
+    // Textures
+    static_assert(MAT_SAMPLER_SLOT_COUNT <= MAX_MATERIAL_TEXTURE_COUNT);
+    auto textures = mem_alloc<rmaterial_texture_info>(scratch, MAT_SAMPLER_SLOT_COUNT);
+    mdesc.texture_count = 0;
+    for (u32 i = 0; i < MAT_SAMPLER_SLOT_COUNT; ++i) {
+        auto src = &mat->textures[i];
+        if (!is_valid(src->id)) continue;
+        auto dst = &textures[mdesc.texture_count];
+
+        dst->slot = i;
+        dst->sampler_type = get_rsampler(src->sampler);
+        dst->src_type = get_rmat_texture_source(src->src_type);
+        set_rmat_desc_tinfo_handle(dst, src->id, txpool);
+        ++mdesc.texture_count;
+    }
+    mdesc.textures = textures;
+
+    // Techniques
     mdesc.technique_count = mat->techniques.size;
     auto techniques = mem_alloc<rtechnique_handle>(scratch, mdesc.technique_count);
     for (u32 i = 0; i < mdesc.technique_count; ++i) {
@@ -568,23 +615,24 @@ bool register_material(renderer *rndr, material *mat, const technique_pool &tpoo
         techniques[i] = rt.item ? rt.item->rhndl : rtechnique_handle{};
     }
     mdesc.techniques = techniques;
-    mdesc.ssbo_sim_user = mat->ssbo_sim_user;
+
+    mdesc.ssbo_sim_user = mat;
     mat->rhndl = upsert_rmaterial(rndr, mdesc);
     mem_free(techniques, scratch);
     return get_and_log_upload_asset_result(mat);
 }
 
-u32 register_materials(renderer *rndr, material_pool *mat_pool, const technique_pool &tpool, mem_arena *scratch)
+u32 register_materials(renderer *rndr, material_pool *mat_pool, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch)
 {
-    auto upload_func = [rndr, tpool, scratch](material *mat) -> bool { return register_material(rndr, mat, tpool, scratch); };
+    auto upload_func = [rndr, txpool, tpool, scratch](material *mat) -> bool { return register_material(rndr, mat, txpool, tpool, scratch); };
     return run_func_on_each_asset(mat_pool, upload_func);
 }
 
-u32 register_materials(renderer *rndr, material *const mats[], u32 count, const technique_pool &tpool, mem_arena *scratch)
+u32 register_materials(renderer *rndr, material *const mats[], u32 count, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch)
 {
     u32 cnt{0};
     for (u32 i = 0; i < count; ++i) {
-        if (register_material(rndr, mats[i], tpool, scratch)) ++cnt;
+        if (register_material(rndr, mats[i], txpool, tpool, scratch)) ++cnt;
     }
     return cnt;
 }

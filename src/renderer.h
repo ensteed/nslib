@@ -230,7 +230,17 @@ struct geometry_stream_group_desc
     u32 max_ind_count;
 };
 
-struct imgui_ctxt;
+struct rmaterial_texture_info
+{
+    u32 slot;
+    rsampler_type sampler_type;
+    rmaterial_texture_source_type src_type;
+    union
+    {
+        rtexture_handle asset_rhndl;
+        rtexture_target_handle target_rhndl;
+    };
+};
 
 struct rmaterial_info
 {
@@ -238,6 +248,8 @@ struct rmaterial_info
     rdraw_dyn_state dstate;
     rdraw_state_override_flags override_mask;
     static_array<rtechnique_handle, MAX_MATERIAL_TECHNIQUE_COUNT> techs;
+    static_array<rmaterial_texture_info, MAX_MATERIAL_TEXTURE_COUNT> textures;
+    // User data is stored in material active set pool
 };
 
 struct rshader_stage_info
@@ -458,8 +470,13 @@ struct rmaterial_desc
     rmaterial_handle hndl;
     rdraw_dyn_state dstate;
     rdraw_state_override_flags override_mask;
+    // Textures or targets the material uses - we know the count its fixed
+    const rmaterial_texture_info *textures;
+    u32 texture_count;
+    // Techniques the material uses
     const rtechnique_handle *techniques;
     u32 technique_count;
+    // User data passed to capture ssbo user parameter
     const void *ssbo_sim_user;
 };
 
@@ -529,11 +546,8 @@ struct per_transform_render_data
 
 struct per_material_render_data
 {
-    idx_t tex_pool_idx;
-    idx_t sampler_idx;
-    idx_t tex_layer;
-    u32 use_col;
-    vec4 col;
+    const rmaterial_texture_info *textures;
+    u32 texture_count;
 };
 
 struct per_pass_render_data
@@ -682,6 +696,7 @@ struct rproxy_upsert_rmaterial_event
     rdraw_dyn_state dstate;
     rdraw_state_override_flags override_mask;
     static_array<rtechnique_handle, MAX_MATERIAL_TECHNIQUE_COUNT> techs;
+    static_array<rmaterial_texture_info, MAX_MATERIAL_TEXTURE_COUNT> textures;
     u8 ssbo_user_data[MAX_MATERIAL_SSBO_USER_DATA_SIZE];
 };
 
@@ -995,6 +1010,16 @@ void push_geometry_attribute(vert_stream_desc *stream, u32 shader_location, bool
     push_geometry_attribute(stream, {.shader_location = shader_location, .fmt = get_rformat_for_type<T>(normalize_in_shader)});
 }
 
+template<typename T>
+void *capture_ssbo_user_data(void *dst_block, sizet dst_block_sz, const ssbo_meta<T> &meta, const void *ssbo_sim_user)
+{
+    if (meta.user_data_sz == 0) return nullptr;
+    asrt(meta.user_data_sz <= dst_block_sz);
+    asrt(meta.capture_user_data_func);
+    meta.capture_user_data_func(dst_block, ssbo_sim_user);
+    return dst_block;
+}
+
 // These should be called from the sim thread, they create an event that is consumed on the render thread
 rtechnique_handle create_rtechnique(renderer *rndr, const rtechnique_desc &tdesc);
 rtexture_handle create_rtexture(renderer *rndr, const rtexture_desc &ctinfo);
@@ -1020,9 +1045,9 @@ bool destroy_rdrawable(renderer *rndr, const rdrawable_handle &hndl);
 bool destroy_rtransform(renderer *rndr, const rtransform_handle &hndl);
 
 template<typename T>
-void *get_ssbo_user_data_block(active_set_pool<T> *aset, const slot_handle<T> &hndl, sizet user_data_sz)
+void *get_ssbo_user_data_block(active_set_pool<T> *aset, idx_t slot, sizet user_data_sz)
 {
-    return aset->ssbo_user_data ? &aset->ssbo_user_data[hndl.sid.si * user_data_sz] : nullptr;
+    return aset->ssbo_user_data ? &aset->ssbo_user_data[slot * user_data_sz] : nullptr;
 }
 
 // These should be called from the sim thread only - the id maps are updated by the create/destroy calls above, so a

@@ -101,6 +101,11 @@ struct build_platform_snapshot_params
     svec2 window_pixel_size;
 };
 
+struct material_ssbo_user_data
+{
+    vec4 col;
+};
+
 void prepare_materials(rmanifest *m, asset_cache *cg);
 void update_cameras(sim_region *sr);
 void prepare_and_draw_region(rmanifest *m, sim_region *sr, asset_cache *cg, material *def_material);
@@ -129,9 +134,15 @@ bool unregister_technique(renderer *rndr, technique *tech);
 u32 unregister_techniques(renderer *rndr, technique_pool *tech_pool);
 u32 unregister_techniques(renderer *rndr, technique *const techs[], u32 count);
 
-bool register_material(renderer *rndr, material *mat, const technique_pool &tpool, mem_arena *scratch);
-u32 register_materials(renderer *rndr, material_pool *mat_pool, const technique_pool &tpool, mem_arena *scratch);
-u32 register_materials(renderer *rndr, material *const mats[], u32 count, const technique_pool &tpool, mem_arena *scratch);
+void capture_material_ssbo_user_data(void *user_data, const void *mat);
+bool register_material(renderer *rndr, material *mat, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch);
+u32 register_materials(renderer *rndr, material_pool *mat_pool, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch);
+u32 register_materials(renderer *rndr,
+                       material *const mats[],
+                       u32 count,
+                       const texture_pool &txpool,
+                       const technique_pool &tpool,
+                       mem_arena *scratch);
 bool unregister_material(renderer *rndr, material *mat);
 u32 unregister_materials(renderer *rndr, material_pool *mat_pool);
 u32 unregister_materials(renderer *rndr, material *const mats[], u32 count);

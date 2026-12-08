@@ -1,5 +1,5 @@
 #pragma once
-#include "basic_types.h"
+#include "model.h"
 #include "math/vector4.h"
 #include "math/matrix4.h"
 
@@ -19,12 +19,17 @@ struct transform_ssbo_data
     mat4 prev_model;
 };
 
+struct material_ssbo_texture
+{
+    idx_t pool;
+    idx_t sampler;
+    idx_t layer;
+    u32 flags; // we want 16 bytes for this struct
+};
+
 struct material_ssbo_data
 {
-    idx_t tex_pool_idx;
-    idx_t sampler_idx;
-    idx_t tex_layer;
-    u32 use_col;
+    material_ssbo_texture textures[MAT_SAMPLER_SLOT_COUNT];
     vec4 col;
 };
 

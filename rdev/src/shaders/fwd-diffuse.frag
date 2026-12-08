@@ -1,9 +1,18 @@
 #version 450
-struct material_block {
-    uint tex_pool_idx;
+const uint INVALID_IDX = 0xFFFFFFFFu;
+const uint MATERIAL_ALBEDO = 0;
+const uint MATERIAL_NORMAL = 1;
+const uint MATERIAL_TEXTURE_COUNT = 2;
+
+struct material_texture {
+    uint pool_idx;
     uint sampler_idx;
-    uint tex_layer;
-    uint use_color;
+    uint layer;
+    uint flags;
+};
+
+struct material_block {
+    material_texture ts[MATERIAL_TEXTURE_COUNT];
     vec4 col;
 };
 
@@ -51,9 +60,9 @@ vec4 get_final_color(uint texture_idx, uint sampler_idx, vec3 uvw) {
 
 void main() {
     material_block mat = mat_ssbo.mats[material_idx];
-    if (mat.use_color > 0) {
+    if (mat.ts[MATERIAL_ALBEDO].pool_idx == INVALID_IDX) {
         out_color = mat.col;
         return;
     }
-    out_color = get_final_color(mat.tex_pool_idx, mat.sampler_idx, vec3(frag_uv, mat.tex_layer));
+    out_color = get_final_color(mat.ts[MATERIAL_ALBEDO].pool_idx, mat.ts[MATERIAL_ALBEDO].sampler_idx, vec3(frag_uv, mat.ts[MATERIAL_ALBEDO].layer));
 }

@@ -84,6 +84,8 @@ const rpipeline_layout_cfg PL_LAYOUT_CFG{
     .material{
         .block_sz = sizeof(material_ssbo_data),
         .fill_block_func = fill_material_ssbo_block,
+        .user_data_sz = sizeof(material_ssbo_user_data),
+        .capture_user_data_func = capture_material_ssbo_user_data,
     },
     .push_const_range_count = 0,
     .push_const_ranges = nullptr,
@@ -458,7 +460,7 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     register_textures(&app->rndr, tex_pool, &ctxt->arenas.stack);
     register_shaders(&app->rndr, shdr_pool, &ctxt->arenas.stack);
     register_techniques(&app->rndr, tech_pool, *shdr_pool, &ctxt->arenas.stack);
-    register_materials(&app->rndr, mat_pool, *tech_pool, &ctxt->arenas.stack);
+    register_materials(&app->rndr, mat_pool, *tex_pool, *tech_pool, &ctxt->arenas.stack);
 
     // Create render targets
     // create_rtexture_target(&app->rndr, TEXTURE_TARGET_COLOR(MAIN_PASS_COLOR_NAME));

@@ -37,7 +37,6 @@ void init_comp_system(const transform_tbl *tbl, transform_system *system, const 
 {
     arr_init(&system->render_dirty, tbl->entries.arena, bitset_entry_count(tbl->entries.capacity));
     arr_init(&system->pending_removes, tbl->entries.arena, tbl->entries.capacity);
-    
 }
 
 void terminate_comp_system(const transform_tbl *tbl, transform_system *sys)
@@ -56,9 +55,9 @@ void comp_removed(transform_tbl *tbl, transform_system *sys, idx_t comp_i)
 {
     asrt(tbl->st.cur_step);
     auto comp = get_transform(*tbl, comp_i);
-    if (is_valid(comp->rhndl)) arr_push_back(&sys->pending_removes, {.rhndl=comp->rhndl, .step=*tbl->st.cur_step});
-    bitset_copy_clear(comp_i, tbl->entries.size-1, sys->render_dirty.data);
-    arr_resize(&sys->render_dirty, bitset_entry_count(tbl->entries.size-1));
+    if (is_valid(comp->rhndl)) arr_push_back(&sys->pending_removes, {.rhndl = comp->rhndl, .step = *tbl->st.cur_step});
+    bitset_copy_clear(comp_i, tbl->entries.size - 1, sys->render_dirty.data);
+    arr_resize(&sys->render_dirty, bitset_entry_count(tbl->entries.size - 1));
 }
 
 void mark_transform_dirty(transform_tbl *tbl, idx_t comp_i)
@@ -125,8 +124,8 @@ void update_world_transforms(transform_tbl *tbl)
     for (u32 i = 0; i < tbl->st.dirty.size; ++i) {
         auto cur = tbl->st.dirty[i];
         while (cur) {
-            u32 lowest_set_bit = ctz(cur);
-            idx_t comp_i = (i << BITSET_SHIFT<u64>)+lowest_set_bit; // mult i by 64
+            u32 bit = ctz(cur);
+            idx_t comp_i = (i << BITSET_SHIFT<u64>)+bit; // mult i by 64
 
             // We should never have bits set above our current comp table size
             asrt(comp_i < tbl->entries.size);

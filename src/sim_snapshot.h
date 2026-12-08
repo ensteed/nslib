@@ -27,11 +27,11 @@ struct viewport_ss_entry_pass
     rid rbpp;
     rect rndr_area;
     static_array<mpass_slot_assignment, MAX_BP_PASS_SLOT_COUNT> targets;
-    
+
     // Draw func and it's user param
     render_job_cb *draw_func; // optional; invalid = use the pass default
     void *draw_func_userp;
-    
+
     // Allocated on the snapshot arena (pass ssbo user_data_sz bytes) and filled by the pass ssbo capture_user_data_func on the sim thread.
     // Passed to the pass ssbo fill_block_func on the render thread. Null if user_data_sz is 0.
     void *ssbo_user_data;
@@ -44,7 +44,7 @@ struct viewport_ss_entry
     mat4 proj;
     rtransform_handle tf;
     static_array<viewport_ss_entry_pass, MAX_VIEWPORT_PASS_COUNT> passes;
-    
+
     // Allocated on the snapshot arena (view ssbo user_data_sz bytes) and filled by the view ssbo capture_user_data_func on the sim thread.
     // Passed to the view ssbo fill_block_func on the render thread. Null if user_data_sz is 0.
     void *ssbo_user_data;
@@ -61,7 +61,7 @@ struct sim_snapshot
     mem_arena arena;
     u32 step;
     s64 step_anchor_ns;
-    
+
     // Allocated on the snapshot arena (frame ssbo user_data_sz bytes) and filled by the frame ssbo capture_user_data_func on the sim
     // thread. Passed to the frame ssbo fill_block_func on the render thread. Null if user_data_sz is 0.
     void *ssbo_user_data;
@@ -91,6 +91,14 @@ struct platform_snapshot
     void *imgui_data;
 #endif
 };
+
+template<typename T>
+void *capture_ssbo_user_data(sim_snapshot *ss, const ssbo_meta<T> &meta, const void *ssbo_sim_user)
+{
+    if (meta.user_data_sz == 0) return nullptr;
+    void *ret = mem_alloc(meta.user_data_sz, &ss->arena);
+    return capture_ssbo_user_data(ret, meta.user_data_sz, meta, ssbo_sim_user);
+}
 
 void build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapshot &pf_ss);
 void apply_sim_snapshot(renderer *r, const sim_snapshot &ss);

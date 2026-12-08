@@ -97,7 +97,7 @@ void apply_sim_snapshot(renderer *r, const sim_snapshot &ss)
 
         // Copy ssbo extra data. If none then user_data_sz will be zero and ssbo_block will be nullptr
         auto user_data_sz = r->desc_info.transform_ssbo.user_data_sz;
-        void* ssbo_block = get_ssbo_user_data_block(&r->pitems.transforms, cur_tf->hndl, user_data_sz);
+        void* ssbo_block = get_ssbo_user_data_block(&r->pitems.transforms, cur_tf->hndl.sid.si, user_data_sz);
         memcpy(ssbo_block, cur_tf->ssbo_user_data, user_data_sz);
 
         // Set dirty bit

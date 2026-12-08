@@ -1,3 +1,4 @@
+#include "platform.h"
 #include "vkr_utils.h"
 #include "render_manifest_draw_params.h"
 #ifdef USE_IMGUI
@@ -726,11 +727,35 @@ intern void update_ssbo_blocks(rmanifest *m)
 
     // Update pass ssbo data
     auto pass_ssbo = &m->rndr->desc_info.pass_ssbo;
-    asrt(pass_ssbo);
+    asrt(pass_ssbo->fill_block_func);
     for (idx_t pass_i = 0; pass_i < m->passes.size; ++pass_i) {
         auto cur_p = &m->passes[pass_i];
         auto ssbo_block = get_ssbo_item_block(m, pass_i, pass_ssbo->d);
         pass_ssbo->fill_block_func(pass_ssbo, {.resolution = cur_p->dims}, cur_p->ssbo_user_data);
+    }
+
+    // Material blocks - settle first then dirty
+    auto mssbo = &m->rndr->desc_info.material_ssbo;
+    asrt(mssbo->fill_block_func);
+    for (u32 mat_bitset_entry_i = 0; mat_bitset_entry_i < m->rndr->pitems.materials.settle[m->fif].size; ++mat_bitset_entry_i) {
+        u64 word = m->rndr->pitems.materials.settle[m->fif][mat_bitset_entry_i];
+        while (word) {
+            u32 bit = ctz(word);
+            idx_t mat_i = (mat_bitset_entry_i << BITSET_SHIFT<u64>)+bit; // mult i by 64
+            asrt(mat_i < get_slot_used_count(m->rndr->pitems.materials.items));
+            auto cur_m = &m->rndr->pitems.materials.items.slots[mat_i].item;
+
+            auto ssbo_block = get_ssbo_item_block(m, mat_i, mssbo->d);
+            auto ssbo_user_block = get_ssbo_user_data_block(&m->rndr->pitems.materials, mat_i, mssbo->user_data_sz);
+            per_material_render_data pmd{
+                .textures = cur_m->textures.data,
+                .texture_count = (u32)cur_m->textures.size
+            };
+            mssbo->fill_block_func(ssbo_block, pmd, ssbo_user_block);
+            
+            
+            word &= ~make_flag(bit);
+        }
     }
 }
 

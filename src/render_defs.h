@@ -29,6 +29,8 @@ inline constexpr u8 MAX_BP_PASS_COUNT = 8;
 inline constexpr u8 MAX_BP_COUNT = 8;
 // Max number of techniques per material
 inline constexpr u8 MAX_MATERIAL_TECHNIQUE_COUNT = 8;
+// Max number of textures per material
+inline constexpr u8 MAX_MATERIAL_TEXTURE_COUNT = 8;
 // Max number of resource requirements per subpass
 inline constexpr u8 MAX_BP_RESOURCE_REQUIREMENT_COUNT = 8;
 // Max number of blueprint pass attachments supported
@@ -312,7 +314,14 @@ enum rmaterial_texture_slot : u8
 enum rsampler_type : u32
 {
     RSAMPLER_TYPE_LINEAR_REPEAT,
-    RSAMPLER_TYPE_COUNT
+    RSAMPLER_TYPE_COUNT,
+    RSAMPLER_TYPE_INVALID
+};
+
+enum rmaterial_texture_source_type
+{
+    RMATERIAL_TEXTURE_SOURCE_TYPE_ASSET,
+    RMATERIAL_TEXTURE_SOURCE_TYPE_TARGET
 };
 
 enum rgeom_topology : u8

@@ -189,11 +189,25 @@ enum material_bits
     MATERIAL_USE_COLOR_BIT = ASSET_USER_BASE_BIT,
 };
 
+enum mat_texture_source : u8
+{
+    MAT_TEXTURE_SOURCE_ASSET,
+    MAT_TEXTURE_SOURCE_TARGET
+};
+
 struct texture_info
 {
     rid id{};
     mat_sampler_type sampler{MAT_SAMPLER_TYPE_LINEAR_REPEAT};
+    mat_texture_source src_type;
 };
+
+pup_func(texture_info)
+{
+    pup_member(id);
+    pup_member(sampler);
+    pup_enum_member(mat_texture_source, u8, src_type);
+}
 
 // Material references textures and pipelines, which both must be uploaded to GPUa
 struct material
@@ -217,12 +231,6 @@ struct material
 
     // Handle given back by renderer
     rmaterial_handle rhndl;
-
-    // Optional and owned by the sim side. On upsert_rmaterial (so re-register to refresh), this pointer is handed to the material SSBO's
-    // capture_user_data_func (sim thread), which copies whatever it needs into a fixed size block owned by the renderer. That copy - never
-    // this pointer - is what fill_block_func receives on the render thread. Ignored if the material SSBO is configured with a user_data_sz
-    // of 0.
-    void *ssbo_sim_user;
 };
 
 pup_func(material)

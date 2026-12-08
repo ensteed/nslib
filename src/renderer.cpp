@@ -1119,9 +1119,6 @@ intern void process_rshader_create_event(renderer *rndr, const rproxy_create_rsh
     }
 }
 
-intern void prepare_materials(renderer *, u8)
-{}
-
 intern void process_rmaterial_upsert_event(renderer *rndr, const rproxy_upsert_rmaterial_event &ev)
 {
     auto mat = get_slot_item(&rndr->pitems.materials.items, ev.hndl);
@@ -1131,10 +1128,11 @@ intern void process_rmaterial_upsert_event(renderer *rndr, const rproxy_upsert_r
     mat->dstate = ev.dstate;
     mat->override_mask = ev.override_mask;
     arr_copy(&mat->techs, &ev.techs);
+    arr_copy(&mat->textures, &ev.textures);
 
     // Copy ssbo extra data. If none then user_data_sz will be zero and ssbo_block will be nullptr
     auto user_data_sz = rndr->desc_info.material_ssbo.user_data_sz;
-    void *ssbo_block = get_ssbo_user_data_block(&rndr->pitems.materials, ev.hndl, user_data_sz);
+    void *ssbo_block = get_ssbo_user_data_block(&rndr->pitems.materials, ev.hndl.sid.si, user_data_sz);
     memcpy(ssbo_block, ev.ssbo_user_data, user_data_sz);
 
     // Set dirty bit
@@ -1984,18 +1982,15 @@ rmaterial_handle upsert_rmaterial(renderer *rndr, const rmaterial_desc &md)
         wlog("No more slots left for materials");
         return {};
     }
+
     rproxy_upsert_rmaterial_event ev{};
     strncpy(ev.name, md.name, SMALL_STR_LEN - 1);
     ev.hndl = hndl;
     ev.dstate = md.dstate;
     ev.override_mask = md.override_mask;
     arr_copy(&ev.techs, md.techniques, md.technique_count);
-
-    auto mssbo = &rndr->desc_info.material_ssbo;
-    if (mssbo->user_data_sz > 0) {
-        asrt(mssbo->capture_user_data_func);
-        mssbo->capture_user_data_func(ev.ssbo_user_data, md.ssbo_sim_user);
-    }
+    arr_copy(&ev.textures, md.textures, md.texture_count);
+    capture_ssbo_user_data(ev.ssbo_user_data, MAX_MATERIAL_SSBO_USER_DATA_SIZE, rndr->desc_info.material_ssbo, md.ssbo_sim_user);
 
     asrt(spsc_push(&rndr->proxy_events.rmat_upsert_q, ev));
     asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_UPSERT_RMAT));
