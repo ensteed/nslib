@@ -30,13 +30,10 @@ void build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapsho
     m->pf_ss = &pf_ss;
     for (u32 view_i = 0; view_i < ss.viewport_ss_count; ++view_i) {
         auto cur_v = &ss.viewports[view_i];
-        auto rtf = get_slot_item(&m->rndr->pitems.transforms.items, cur_v->tf);
-        mat4 view{};
-        if (rtf) view = math::inverse(rtf->cur);
         mview_params vparams{
             .vmeta = &cur_v->vdata,
             .proj = &cur_v->proj,
-            .view = &view,
+            .view_tf = cur_v->tf,
             .ssbo_user_data = cur_v->ssbo_user_data,
         };
 

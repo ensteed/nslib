@@ -100,6 +100,7 @@ intern bool render_one_frame(render_thread *rt)
                                .fif = fif,
                                .sim_step = ss->step,
                                .sim_dt_ns = rt->cfg.fixed_timestep_ns,
+                               .sim_step_anchor_ns = ss->step_anchor_ns,
                                .ssbo_user_data = ss->ssbo_user_data};
     rmanifest *m = create_manifest(cp);
 

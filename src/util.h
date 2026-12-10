@@ -76,6 +76,16 @@ bool bitset_set_bit(idx_t bit_i, T *bitset)
     return true;
 }
 
+// Checks bit bit_i in a bitset array where T is some type of integer
+// Returns if bit is set (true) or not (false)
+template<integral T = u64>
+bool bitset_test_bit(idx_t bit_i, T *bitset)
+{
+    u32 dirty_ind = bit_i >> BITSET_SHIFT<T>;    // Divide by 64
+    T flag = ((T)1 << (bit_i & BITSET_MASK<T>)); //  & 63 is same as % 64 since 64 is power of 2
+    return test_flags(bitset[dirty_ind], flag);
+}
+
 // Clears the bit bit_i in a bitset array where T is some type of integer if set and returns true,
 // otherwise returns false if already cleared
 template<integral T = u64>

@@ -96,6 +96,22 @@ intern u32 CUBE_INDS_TRI_LIST[] = {
     20, 21, 22, 22, 21, 23, // -Y
 };
 
+template<typename T>
+intern asset_item_ref<T> create_render_asset_helper(asset_pool<T> *pool, const T &copy, const char *new_asset_name)
+{
+    asrt(pool);
+    auto dst = create_asset<T>(pool, copy, new_asset_name);
+    if (is_valid(dst)) {
+        dst.item->rhndl = {};
+    }
+    return dst;
+}
+
+texture_item_ref create_asset(texture_pool *pool, const texture &copy, const char *new_asset_name)
+{
+    return create_render_asset_helper(pool, copy, new_asset_name);
+}
+
 void init_asset(texture *tex)
 {}
 
@@ -158,6 +174,11 @@ const char *load_texture(texture *tex, const char *path)
     return nullptr;
 }
 
+shader_item_ref create_asset(shader_pool *pool, const shader &copy, const char *new_asset_name)
+{
+    return create_render_asset_helper(pool, copy, new_asset_name);
+}
+
 void init_asset(shader *shdr)
 {
     arr_init(&shdr->stages, shdr->fl, 8);
@@ -214,6 +235,11 @@ const char *get_shader_stage_str(shader_stage_type stype)
     }
 }
 
+technique_item_ref create_asset(technique_pool *pool, const technique &copy, const char *new_asset_name)
+{
+    return create_render_asset_helper(pool, copy, new_asset_name);
+}
+
 void init_asset(technique *tech)
 {
     arr_init(&tech->passes, tech->fl);
@@ -224,10 +250,29 @@ void terminate_asset(technique *tech)
     arr_terminate(&tech->passes);
 }
 
+material_item_ref create_asset(material_pool *pool, const material &copy, const char *new_asset_name)
+{
+    return create_render_asset_helper(pool, copy, new_asset_name);
+}
+
 void init_asset(material *mat)
 {
     arr_init(&mat->techniques, mat->fl);
-    mat->flags |= make_flag(ASSET_DIRTY_BIT);
+}
+
+void process_material_updates(material_pool *mats)
+{
+    for (u32 di = 0; di < mats->dirty.size; ++di) {
+        u64 word = mats->dirty[di];
+        while (word) {
+            u32 bit = ctz(word);
+            u64 flag = make_flag(bit);
+            // Mark render update
+            set_flags(mats->render_dirty[di], flag);
+            unset_flags(word, flag);
+        }
+        mats->dirty[di] = word;
+    }
 }
 
 void terminate_asset(material *mat)
@@ -341,6 +386,11 @@ idx_t find_subgeom_by_mat_slot(const geometry *geom, u32 mat_slot_ind)
         }
     }
     return INVALID_IDX;
+}
+
+geometry_item_ref create_asset(geometry_pool *pool, const geometry &copy, const char *new_asset_name)
+{
+    return create_render_asset_helper(pool, copy, new_asset_name);
 }
 
 void init_asset(geometry *geom)

@@ -110,6 +110,9 @@ inline constexpr const sizet INVALID_SIZET_IDX = ~(0UL);
 inline constexpr const idx_t INVALID_IDX = ~(0U);
 inline constexpr const u8 INVALID_U8_IDX = ~((u8)0U);
 
+struct null_type
+{};
+
 template<typename T>
 struct array_view
 {

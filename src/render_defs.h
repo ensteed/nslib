@@ -321,7 +321,8 @@ enum rsampler_type : u32
 enum rmaterial_texture_source_type
 {
     RMATERIAL_TEXTURE_SOURCE_TYPE_ASSET,
-    RMATERIAL_TEXTURE_SOURCE_TYPE_TARGET
+    RMATERIAL_TEXTURE_SOURCE_TYPE_TARGET,
+    RMATERIAL_TEXTURE_SOURCE_TYPE_INVALID,
 };
 
 enum rgeom_topology : u8

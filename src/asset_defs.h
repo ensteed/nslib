@@ -25,7 +25,6 @@ enum asset_type : u32
 
 enum asset_bits : u32
 {
-    ASSET_DIRTY_BIT,
     ASSET_LOADED_BIT,
     ASSET_USER_BASE_BIT,
 };
@@ -38,6 +37,7 @@ const sizet ASSET_POOL_MEMORY_BUDGETS[ASSET_TYPE_USER] = {
     1 * MB_SIZE,
     100 * MB_SIZE,
 };
+
 const u32 ASSET_POOL_ITEM_BUDGETS[ASSET_TYPE_USER] = {
     256,
     20,
@@ -45,21 +45,6 @@ const u32 ASSET_POOL_ITEM_BUDGETS[ASSET_TYPE_USER] = {
     128,
     128,
 };
-
-#define ASSET(type, ext)                                                                                                                   \
-    static constexpr const char *type_str = #type;                                                                                         \
-    static constexpr const u32 type_id = ASSET_TYPE_##type;                                                                                \
-    static constexpr const char *file_ext = "." #ext;                                                                                      \
-    rid id;                                                                                                                           \
-    string name;                                                                                                                           \
-    u64 flags;                                                                                                                             \
-    mem_arena *fl;                                                                                                                         \
-    mem_arena *frame_lin;                                                                                                                  \
-    mem_arena *stack;
-
-#define PUP_ASSET                                                                                                                          \
-    pup_member(id);                                                                                                                        \
-    pup_member(flags)
 
 template<typename T>
 using asset_handle = slot_handle<T>;

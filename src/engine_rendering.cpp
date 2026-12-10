@@ -1,4 +1,6 @@
+#include "sim_region.h"
 #include "engine_rendering.h"
+#include "camera.h"
 #include "platform.h"
 #include "sim_snapshot.h"
 
@@ -62,6 +64,8 @@ intern rmaterial_texture_source_type get_rmat_texture_source(mat_texture_source 
         return RMATERIAL_TEXTURE_SOURCE_TYPE_ASSET;
     case (MAT_TEXTURE_SOURCE_TARGET):
         return RMATERIAL_TEXTURE_SOURCE_TYPE_TARGET;
+    default:
+        return RMATERIAL_TEXTURE_SOURCE_TYPE_INVALID;
     }
 }
 
@@ -131,13 +135,13 @@ intern rformat get_rformat_for_usage(texture_usage usage)
 }
 
 template<typename T>
-intern bool get_and_log_upload_asset_result(T *asset)
+intern bool get_and_log_upload_asset_result(T *asset, bool log_success = true)
 {
     bool result = is_valid(asset->rhndl);
-    if (result) {
+    if (result && log_success) {
         ilog("Uploaded %s %s to renderer", asset->type_str, ls(asset->name));
     }
-    else {
+    else if (!result) {
         wlog("Failed to upload %s %s to renderer", asset->type_str, ls(asset->name));
     }
     return result;
@@ -182,33 +186,6 @@ intern u32 run_func_on_each_comp(CompTbl *pool, UploadFunc func)
     return success_count;
 }
 
-void prepare_materials(rmanifest *, asset_cache *)
-{
-    // auto mpool = get_asset_pool<material>(cg);
-    // auto tex_pool = get_asset_pool<texture>(cg);
-
-    // // Update materials that need updating
-    // for (auto mat_iter = asset_pool_begin(mpool); is_valid(mat_iter); mat_iter = asset_pool_next(mpool, mat_iter)) {
-    //     auto minfo = get_slot_item(&m->rndr->materials.items, mat_iter.item->rhndl);
-    //     if (test_flags(mat_iter.item->flags, make_flag(ASSET_DIRTY_BIT))) {
-    //         minfo->fif_dirty = MAX_FRAMES_IN_FLIGHT;
-    //     }
-    //     if (minfo->fif_dirty > 0) {
-    //         minfo->dstate = get_dynamic_state(*mat_iter.item);
-    //         minfo->override_mask = get_dynamic_state_override_flags(mat_iter.item->override_mask);
-
-    //         material_ssbo_data md{};
-    //         md.col = mat_iter.item->col;
-    //         md.use_col = (u32)test_flags(mat_iter.item->flags, make_flag(MATERIAL_USE_COLOR_BIT));
-    //         md.sampler_idx = get_rsampler(mat_iter.item->textures[MAT_SAMPLER_SLOT_ALBEDO].sampler);
-    //         auto diffuse = find_asset(tex_pool, mat_iter.item->textures[MAT_SAMPLER_SLOT_ALBEDO].id);
-    //         md.tex_pool_idx = is_valid(diffuse) ? diffuse.item->rhndl.pool_idx : INVALID_IDX;
-    //         md.tex_layer = is_valid(diffuse) ? diffuse.item->rhndl.hndl.sid.si : 0;
-    //         update_material_data(m, mat_iter.item->rhndl, &md);
-    //     }
-    // }
-}
-
 void update_cameras(sim_region *sr)
 {
     camera_tbl *cam_tbl = get_camera_tbl(&sr->cdb);
@@ -243,13 +220,6 @@ void update_cameras(sim_region *sr)
     //     cam->view = math::inverse(tf->cached);
     //     cam->proj_view = cam->proj * cam->view;
     // }
-}
-
-void prepare_and_draw_region(rmanifest *m, sim_region *sr, asset_cache *cg, material *def_material)
-{
-    prepare_materials(m, cg);
-    // prepare_cameras(m, sr);
-    // enqueue_draws(m, sr, cg, def_material);
 }
 
 u32 setup_geometry_stream_group(renderer *rndr)
@@ -288,7 +258,7 @@ u32 setup_geometry_stream_group(renderer *rndr)
     return push_geometry_stream_group(rndr, desc);
 }
 
-bool register_geometry(renderer *rndr, u32 stream_gp, geometry *geom, mem_arena *scratch)
+bool register_geometry(renderer *rndr, geometry *geom, u32 stream_gp, mem_arena *scratch)
 {
     ilog("Syncing geom id: %s  name: %s", ls(geom->name), str_cstr(geom->name));
     asrt(geom->verts.size > 0);
@@ -356,17 +326,17 @@ bool register_geometry(renderer *rndr, u32 stream_gp, geometry *geom, mem_arena 
 }
 
 // Great use for a stack arena - will work
-u32 register_geometries(renderer *rndr, u32 stream_gp, geometry_pool *geom_pool, mem_arena *scratch)
+u32 register_geometries(renderer *rndr, geometry_pool *geom_pool, u32 stream_gp, mem_arena *scratch)
 {
-    auto upload_func = [rndr, stream_gp, scratch](geometry *geom) -> bool { return register_geometry(rndr, stream_gp, geom, scratch); };
+    auto upload_func = [rndr, stream_gp, scratch](geometry *geom) -> bool { return register_geometry(rndr, geom, stream_gp, scratch); };
     return run_func_on_each_asset(geom_pool, upload_func);
 }
 
-u32 register_geometries(renderer *rndr, u32 stream_gp, geometry *const geoms[], u32 count, mem_arena *scratch)
+u32 register_geometries(renderer *rndr, geometry *const geoms[], u32 count, u32 stream_gp, mem_arena *scratch)
 {
     u32 cnt{0};
     for (u32 i = 0; i < count; ++i) {
-        if (register_geometry(rndr, stream_gp, geoms[i], scratch)) ++cnt;
+        if (register_geometry(rndr, geoms[i], stream_gp, scratch)) ++cnt;
     }
     return cnt;
 }
@@ -589,7 +559,7 @@ bool register_material(renderer *rndr, material *mat, const texture_pool &txpool
     mdesc.hndl = mat->rhndl;
     mdesc.override_mask = get_dynamic_state_override_flags(mat->override_mask);
 
-    // Textures
+    // Textures1
     static_assert(MAT_SAMPLER_SLOT_COUNT <= MAX_MATERIAL_TEXTURE_COUNT);
     auto textures = mem_alloc<rmaterial_texture_info>(scratch, MAT_SAMPLER_SLOT_COUNT);
     mdesc.texture_count = 0;
@@ -615,11 +585,11 @@ bool register_material(renderer *rndr, material *mat, const texture_pool &txpool
         techniques[i] = rt.item ? rt.item->rhndl : rtechnique_handle{};
     }
     mdesc.techniques = techniques;
-
     mdesc.ssbo_sim_user = mat;
     mat->rhndl = upsert_rmaterial(rndr, mdesc);
     mem_free(techniques, scratch);
-    return get_and_log_upload_asset_result(mat);
+    mem_free(textures, scratch);
+    return get_and_log_upload_asset_result(mat, !is_valid(mdesc.hndl));
 }
 
 u32 register_materials(renderer *rndr, material_pool *mat_pool, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch)
@@ -762,7 +732,56 @@ u32 unregister_drawables(renderer *rndr, static_mesh *const sms[], u32 count)
     return cnt;
 }
 
-void prepare_transforms(transform_tbl *tbl, u32 confirmed_step, renderer *rndr)
+template<typename AssetType, typename Lambda>
+void prepare_assets_helper(renderer *rndr, asset_pool<AssetType> *assets, const Lambda &register_func)
+{
+    for (u32 di = 0; di < assets->render_dirty.size; ++di) {
+        u64 word = assets->render_dirty[di];
+        while (word) {
+            u32 bit = ctz(word);
+            u64 flag = make_flag(bit);
+            idx_t slot_i = (di << BITSET_SHIFT<u64>)+bit;
+            AssetType *asset = &assets->assets.slots[slot_i].item;
+            register_func(asset);
+            unset_flags(word, flag);
+        }
+        assets->render_dirty[di] = word;
+    }
+}
+
+void prepare_geometries(renderer *rndr, geometry_pool *geoms, u32 stream_gp, mem_arena *scratch)
+{
+    auto reg_func = [rndr, stream_gp, scratch](geometry *geom) { register_geometry(rndr, geom, stream_gp, scratch); };
+    prepare_assets_helper(rndr, geoms, reg_func);
+}
+
+void prepare_textures(renderer *rndr, texture_pool *tex_pool, mem_arena *scratch)
+{
+    auto reg_func = [rndr, scratch](texture *tex) { register_texture(rndr, tex, scratch); };
+    prepare_assets_helper(rndr, tex_pool, reg_func);
+}
+
+void prepare_techniques(renderer *rndr, technique_pool *techs, const shader_pool &sp, mem_arena *scratch)
+{
+    auto reg_func = [rndr, sp = &sp, scratch](technique *tech) { register_technique(rndr, tech, *sp, scratch); };
+    prepare_assets_helper(rndr, techs, reg_func);
+}
+
+void prepare_materials(renderer *rndr, material_pool *mats, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch)
+{
+    auto reg_func = [rndr, txpool = &txpool, tpool = &tpool, scratch](material *mat) {
+        register_material(rndr, mat, *txpool, *tpool, scratch);
+    };
+    prepare_assets_helper(rndr, mats, reg_func);
+}
+
+void prepare_shaders(renderer *rndr, shader_pool *shdrs, mem_arena *scratch)
+{
+    auto reg_func = [rndr, scratch](shader *shdr) { register_shader(rndr, shdr, scratch); };
+    prepare_assets_helper(rndr, shdrs, reg_func);
+}
+
+void prepare_transforms(renderer *rndr, transform_tbl *tbl, u32 confirmed_step)
 {
     for (u32 ri = 0; ri < tbl->sys.pending_removes.size; ++ri) {
         auto cur_r = &tbl->sys.pending_removes[ri];
@@ -777,10 +796,10 @@ void prepare_transforms(transform_tbl *tbl, u32 confirmed_step, renderer *rndr)
         u64 word = tbl->sys.render_dirty[rd_i];
         while (word) {
             u32 lowest_set_bit = ctz(word);
-            u64 flag = make_flag(lowest_set_bit);
             idx_t tf_ind = (rd_i << BITSET_SHIFT<u64>)+lowest_set_bit;
             asrt(tf_ind < tbl->entries.size);
             auto tf = get_comp(tbl, tf_ind);
+            u64 flag = make_flag(lowest_set_bit);
 
             // If the rndl is invalid, create it
             if (!is_valid(tf->rhndl)) {

@@ -4,6 +4,7 @@
 #include "renderer.h"
 #include "input_mapping.h"
 #include "sim_region.h"
+#include "camera.h"
 #include "basic_types.h"
 #include "engine_rendering.h"
 #include "render_manifest.h"
@@ -456,11 +457,10 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     init_imgui(&app->rndr, rbp.item->passes[pass_id], p.win_hndl);
 #endif
 
-    register_geometries(&app->rndr, geom_stream_gp, geom_pool, &ctxt->arenas.stack);
+    register_geometries(&app->rndr, geom_pool, geom_stream_gp, &ctxt->arenas.stack);
     register_textures(&app->rndr, tex_pool, &ctxt->arenas.stack);
     register_shaders(&app->rndr, shdr_pool, &ctxt->arenas.stack);
     register_techniques(&app->rndr, tech_pool, *shdr_pool, &ctxt->arenas.stack);
-    register_materials(&app->rndr, mat_pool, *tex_pool, *tech_pool, &ctxt->arenas.stack);
 
     // Create render targets
     // create_rtexture_target(&app->rndr, TEXTURE_TARGET_COLOR(MAIN_PASS_COLOR_NAME));
@@ -468,6 +468,9 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
 
     // Create our sim region aka scene
     init_sim_region(&app->rgn, current_thread_free_list());
+    add_static_mesh_tbl(&app->rgn.cdb);
+    add_camera_tbl(&app->rgn.cdb, 64);
+    add_transform_tbl(&app->rgn.cdb, 5000);
 
     // Create input map
     init_keymap_stack(&app->stack, &ctxt->arenas.free_list);
@@ -528,9 +531,17 @@ intern void simulate(platform_ctxt *ctxt, rdev_app_ctxt *app, f64 dt)
     }
 }
 
+#ifdef USE_IMGUI
+intern void build_imgui_displays()
+{
+    ImGui::ShowDebugLogWindow();
+}
+#endif
+
 intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
 {
     auto tf_tbl = get_transform_tbl(&app->rgn.cdb);
+    auto mats = get_material_pool(&app->cg);
     begin_platform_frame(ctxt);
 
     // Get the minimum between actual dt since last frame, and a maximum frame catchup amount to prevent spinning of
@@ -543,6 +554,12 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
     // Advance the step anchor by any skipped amount..
     app->step_anchor_ns += ctxt->time_pts.dt_ns - frame_dt_ns;
 
+// Debug UI - do this before the sim loop so we don't have to worry about not calling calc_world. If we do it after the
+// sim loop calling calc_world can make the update completely miss the renderer.
+#ifdef USE_IMGUI
+    build_imgui_displays();
+#endif
+
     // Input events are cleared in here rather than after the loop on purpose - if no fixed step runs this frame the
     // events stay queued for the next one instead of getting dropped. After the first step the queue is empty, so the
     // map calls in any catchup steps are no-ops.
@@ -551,8 +568,7 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
         map_input_frame(&app->stack, &ctxt->feventq);
         simulate(ctxt, app, FIXED_DT);
         update_world_transforms(tf_tbl);
-
-        // Update the step after updating world transforms so any imgui logic that updates transforms gets the correct stamp
+        //process_material_updates(mats);
         app->accum_ns -= FIXED_STEP_NS;
         app->step_anchor_ns += FIXED_STEP_NS;
         ++app->step_count;
@@ -561,29 +577,29 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
         clear_input_events(ctxt);
     }
 
-// Gather visible items and do stuff
-#ifdef USE_IMGUI
-    ImGui::ShowDebugLogWindow();
-#endif
-
     // If we have at least one step simulated, submit the latest simulated step. I say the latest because if we
     // simulated more than one sim step on this platform step, we would only send the latest
     if (sim_at_least_one_frame) {
         // Update our confirmed step
         update_confirmed_sim_step(&app->rt);
 
-        prepare_transforms(get_transform_tbl(&app->rgn.cdb), app->rt.confirmed_step, &app->rndr);
+        prepare_transforms(&app->rndr, get_transform_tbl(&app->rgn.cdb), app->rt.confirmed_step);
+        prepare_materials(
+            &app->rndr, get_material_pool(&app->cg), *get_texture_pool(&app->cg), *get_technique_pool(&app->cg), &ctxt->arenas.stack);
 
         sim_snapshot *ss = get_sim_write_slot(&app->rt);
-        build_sim_snapshot_params ssp{.step = app->step_count - 1,
-                                      .step_anchor_ns = app->step_anchor_ns,
-                                      .sr = &app->rgn,
-                                      .cg = &app->cg,
-                                      .rjob_cbs = &app->rjob_cbs,
-                                      .vps{
-                                          .items = app->viewports.data,
-                                          .count = app->viewports.size,
-                                      }};
+        build_sim_snapshot_params ssp{
+            .step = app->step_count - 1,
+            .step_anchor_ns = app->step_anchor_ns,
+            .sr = &app->rgn,
+            .cg = &app->cg,
+            .rjob_cbs = &app->rjob_cbs,
+            .vps{
+                .items = app->viewports.data,
+                .count = app->viewports.size,
+            },
+            .rndr = &app->rndr,
+        };
         build_snapshot(ss, ssp);
         submit_sim_step(&app->rt);
     }
@@ -613,7 +629,12 @@ intern void terminate_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     terminate_keymap(&app->global_km);
     terminate_keymap(&app->movement_km);
     terminate_keymap_stack(&app->stack);
+    
+    remove_transform_tbl(&app->rgn.cdb);
+    remove_camera_tbl(&app->rgn.cdb);
+    remove_static_mesh_tbl(&app->rgn.cdb);
     terminate_sim_region(&app->rgn);
+    
     terminate_asset_cache_default_types(&app->cg);
 }
 

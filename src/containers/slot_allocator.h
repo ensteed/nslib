@@ -1,37 +1,9 @@
 #pragma once
-#include "../basic_types.h"
+#include "slot_handle.h"
 #include "array.h"
 
 namespace nslib
 {
-
-struct slot_id
-{
-    union
-    {
-        // Combined id
-        u64 id;
-        struct
-        {
-            // Slot index
-            idx_t si;
-            // Generation id
-            u32 gen_id;
-        };
-    };
-};
-
-op_eq_func(slot_id)
-{
-    return lhs.id == rhs.id;
-}
-
-op_neq_func(slot_id);
-
-inline bool is_valid(const slot_id &h)
-{
-    return h.gen_id != 0;
-}
 
 // A fixed capacity allocator of slot indices handed out as generation stamped handles. Holds no payload and is not
 // typed - handles are plain slot_ids. Pair it with whatever storage you like (slot_pool pairs it with an array of T

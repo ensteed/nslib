@@ -283,6 +283,9 @@ rmanifest *create_manifest(const create_rmanifest_params &p)
     rmanifest *m = mem_calloc<rmanifest>(1, &p.rndr->manifest_flinear);
     m->rndr = p.rndr;
     m->fif = p.fif;
+    m->sim_step = p.sim_step;
+    m->sim_dt_ns = p.sim_dt_ns;
+    m->sim_step_anchor_ns = p.sim_step_anchor_ns;
     m->ssbo_user_data = p.ssbo_user_data;
     arr_init(&m->jobs, &p.rndr->manifest_flinear, 24);
     arr_init(&m->passes, &p.rndr->manifest_flinear, 12);
@@ -681,10 +684,10 @@ intern void adjust_dims_for_pass(uvec2 *dims, const rmanifest *m, const rbp_pass
     }
 }
 
-intern void *get_ssbo_item_block(rmanifest *m, idx_t item_i, const desc_block_buffer &dbb)
+intern void *get_ssbo_item_block(idx_t item_i, u8 fif, const desc_block_buffer &dbb)
 {
     sizet blocksz = dbb.block_size;
-    sizet buf_offset = blocksz * (m->fif * dbb.fif_block_count + item_i);
+    sizet buf_offset = blocksz * (fif * dbb.fif_block_count + item_i);
     return ((u8 *)dbb.buffer.mem_info.pMappedData + buf_offset);
 }
 
@@ -701,28 +704,129 @@ intern uvec2 get_mpass_dims(const rmanifest *m, const rbp_pass &rbpp, const mpas
     return ret;
 }
 
+intern void update_material_bitset(array<u64> *bitset,
+                                   rmaterial_active_set_pool *rmats,
+                                   u8 cur_fif,
+                                   const ssbo_meta<per_material_render_data> *mssbo,
+                                   array<u64> *settle_bitset)
+{
+    for (u32 mat_bitset_entry_i = 0; mat_bitset_entry_i < bitset->size; ++mat_bitset_entry_i) {
+        u64 word = (*bitset)[mat_bitset_entry_i];
+        while (word) {
+            u32 bit = ctz(word);
+            idx_t mat_i = (mat_bitset_entry_i << BITSET_SHIFT<u64>)+bit; // mult i by 64
+            auto cur_m = &rmats->items.slots[mat_i].item;
+            u64 flag = make_flag(bit);
+
+            auto ssbo_block = get_ssbo_item_block(mat_i, cur_fif, mssbo->d);
+            auto ssbo_user_block = get_ssbo_user_data_block(rmats, mat_i, mssbo->user_data_sz);
+            per_material_render_data pmd{.textures = cur_m->textures.data, .texture_count = (u32)cur_m->textures.size};
+            mssbo->fill_block_func(ssbo_block, pmd, ssbo_user_block);
+            for (u8 fif = 0; fif < MAX_FRAMES_IN_FLIGHT && settle_bitset; ++fif) {
+                // We can skip our cur_fif. For transforms we have to include cur_fif because we need to settle prev
+                // to cur. Materials don't have prev/cur that need to settle.
+                if (fif == cur_fif) continue;
+                set_flags(settle_bitset[fif][mat_bitset_entry_i], flag);
+            }
+            unset_flags(word, flag);
+        }
+        (*bitset)[mat_bitset_entry_i] = word;
+    }
+}
+
+intern void update_transform_bitset(array<u64> *bitset,
+                                    rtransform_active_set_pool *tfs,
+                                    u8 cur_fif,
+                                    u32 sim_step,
+                                    f32 alpha,
+                                    const ssbo_meta<per_transform_render_data> *tssbo,
+                                    array<u64> *settle_bitset)
+{
+    for (u32 tf_bitset_entry_i = 0; tf_bitset_entry_i < bitset->size; ++tf_bitset_entry_i) {
+        u64 word = (*bitset)[tf_bitset_entry_i];
+        while (word) {
+            u32 bit = ctz(word);
+            idx_t tf_i = (tf_bitset_entry_i << BITSET_SHIFT<u64>)+bit; // mult i by 64
+            auto cur_tf = &tfs->items.slots[tf_i].item;
+            u64 flag = make_flag(bit);
+            auto ssbo_block = get_ssbo_item_block(tf_i, cur_fif, tssbo->d);
+            auto ssbo_user_block = get_ssbo_user_data_block(tfs, tf_i, tssbo->user_data_sz);
+
+            // If settle bitset is set, it means bitset is dirty bitset. We are looping over dirty and must set settle
+            // after looping over it.
+            per_transform_render_data ptd{
+                .prev = cur_tf->cur,
+            };
+
+            // This bit only runs for the dirty bitset loop (ie settle_bitset is set). Basically, if a rtransform has
+            // the same update as the current sim step we are looking at, then we should interpolate it and keep it as
+            // dirty. Once the update doesn't equal the sim step anymore, we can unset it as dirty and add it to the
+            // settle bitsets (all fifs). Since our settle loop precedes the dirty loop, the next frame will correctly
+            // set prev to cur.
+            if (settle_bitset && cur_tf->update_step == sim_step) {
+                auto interp = interpolate_trs(cur_tf->prev_step, cur_tf->cur_step, alpha);
+                cur_tf->cur = build_mat4_from_trs(interp);
+            }
+            else if (settle_bitset) {
+                cur_tf->cur = build_mat4_from_trs(cur_tf->cur_step);
+                unset_flags((*bitset)[tf_bitset_entry_i], flag);
+                for (u8 fif = 0; fif < MAX_FRAMES_IN_FLIGHT; ++fif) {
+                    set_flags(settle_bitset[fif][tf_bitset_entry_i], flag);
+                }
+            }
+
+            // Now our SSBO cur is set to rtransform cur whether settle loop or dirty loop
+            ptd.cur = cur_tf->cur;
+            tssbo->fill_block_func(ssbo_block, ptd, ssbo_user_block);
+            unset_flags(word, flag);
+        }
+
+        // If we are on the settle loop, we clear the settle bit no matter what. Dirty loop doesn't clear no matter what
+        // - it only clears once a sim step is ahead of our update.
+        if (!settle_bitset) (*bitset)[tf_bitset_entry_i] = word;
+    }
+}
+
 intern void update_ssbo_blocks(rmanifest *m)
 {
     // Update frame SSBO data
-    f64 dt = NSEC_TO_SEC(m->sim_dt_ns);
-    per_frame_render_data fd{.sim_elapsed = m->sim_step * dt,
-                             .sim_dt = (f32)dt,
+    s64 render_elapsed_ns = ptimer_elapsed_dt(&m->rndr->pt);
+    s64 sim_elapsed_ns = m->sim_step * m->sim_dt_ns;
+    per_frame_render_data fd{.sim_elapsed = NSEC_TO_SEC(sim_elapsed_ns),
+                             .sim_dt = (f32)NSEC_TO_SEC(m->sim_dt_ns),
                              .sim_frame_count = m->sim_step + 1,
-                             .render_elapsed = NSEC_TO_SEC(ptimer_elapsed_dt(&m->rndr->pt)),
+                             .render_elapsed = NSEC_TO_SEC(render_elapsed_ns),
                              .render_dt = m->rndr->pt.dt,
                              .render_frame_count = m->rndr->finished_frames + 1};
     auto frame_ubo = &m->rndr->desc_info.frame_ubo;
-    auto ssbo_block = get_ssbo_item_block(m, 0, frame_ubo->d);
+    auto ssbo_block = get_ssbo_item_block(0, m->fif, frame_ubo->d);
     asrt(frame_ubo->fill_block_func);
     frame_ubo->fill_block_func(ssbo_block, fd, m->ssbo_user_data);
+    f32 alpha = std::clamp((f64)(render_elapsed_ns - m->sim_step_anchor_ns) / (f64)m->sim_dt_ns, 0.0, 1.0);
+
+    // Transform blocks - settle first then dirty
+    auto tssbo = &m->rndr->desc_info.transform_ssbo;
+    auto tfs = &m->rndr->pitems.transforms;
+    asrt(tssbo->fill_block_func);
+    update_transform_bitset(&tfs->settle[m->fif], tfs, m->fif, m->sim_step, alpha, tssbo, nullptr);
+    update_transform_bitset(&tfs->dirty, tfs, m->fif, m->sim_step, alpha, tssbo, tfs->settle);
+
+    // Material blocks - settle first then dirty
+    auto mssbo = &m->rndr->desc_info.material_ssbo;
+    auto rmats = &m->rndr->pitems.materials;
+    asrt(mssbo->fill_block_func);
+    update_material_bitset(&rmats->settle[m->fif], rmats, m->fif, mssbo, nullptr);
+    update_material_bitset(&rmats->dirty, rmats, m->fif, mssbo, rmats->settle);
 
     // Update view ssbo data
     auto view_ssbo = &m->rndr->desc_info.view_ssbo;
     asrt(view_ssbo->fill_block_func);
     for (idx_t view_i = 0; view_i < m->views.size; ++view_i) {
         auto cur_v = &m->views[view_i];
-        auto ssbo_block = get_ssbo_item_block(m, view_i, view_ssbo->d);
-        view_ssbo->fill_block_func(view_ssbo, {.proj = cur_v->proj, .view = cur_v->view}, cur_v->ssbo_user_data);
+        auto ssbo_block = get_ssbo_item_block(view_i, m->fif, view_ssbo->d);
+        auto tf_item = get_slot_item(tfs->items, cur_v->view_tf);
+        mat4 view = tf_item ? math::inverse(tf_item->cur) : mat4{};
+        view_ssbo->fill_block_func(ssbo_block, {.proj = cur_v->proj, .view = view}, cur_v->ssbo_user_data);
     }
 
     // Update pass ssbo data
@@ -730,32 +834,8 @@ intern void update_ssbo_blocks(rmanifest *m)
     asrt(pass_ssbo->fill_block_func);
     for (idx_t pass_i = 0; pass_i < m->passes.size; ++pass_i) {
         auto cur_p = &m->passes[pass_i];
-        auto ssbo_block = get_ssbo_item_block(m, pass_i, pass_ssbo->d);
-        pass_ssbo->fill_block_func(pass_ssbo, {.resolution = cur_p->dims}, cur_p->ssbo_user_data);
-    }
-
-    // Material blocks - settle first then dirty
-    auto mssbo = &m->rndr->desc_info.material_ssbo;
-    asrt(mssbo->fill_block_func);
-    for (u32 mat_bitset_entry_i = 0; mat_bitset_entry_i < m->rndr->pitems.materials.settle[m->fif].size; ++mat_bitset_entry_i) {
-        u64 word = m->rndr->pitems.materials.settle[m->fif][mat_bitset_entry_i];
-        while (word) {
-            u32 bit = ctz(word);
-            idx_t mat_i = (mat_bitset_entry_i << BITSET_SHIFT<u64>)+bit; // mult i by 64
-            asrt(mat_i < get_slot_used_count(m->rndr->pitems.materials.items));
-            auto cur_m = &m->rndr->pitems.materials.items.slots[mat_i].item;
-
-            auto ssbo_block = get_ssbo_item_block(m, mat_i, mssbo->d);
-            auto ssbo_user_block = get_ssbo_user_data_block(&m->rndr->pitems.materials, mat_i, mssbo->user_data_sz);
-            per_material_render_data pmd{
-                .textures = cur_m->textures.data,
-                .texture_count = (u32)cur_m->textures.size
-            };
-            mssbo->fill_block_func(ssbo_block, pmd, ssbo_user_block);
-            
-            
-            word &= ~make_flag(bit);
-        }
+        auto ssbo_block = get_ssbo_item_block(pass_i, m->fif, pass_ssbo->d);
+        pass_ssbo->fill_block_func(ssbo_block, {.resolution = cur_p->dims}, cur_p->ssbo_user_data);
     }
 }
 
@@ -923,7 +1003,7 @@ u32 push_slot_assignment(rmanifest *m, idx_t mpass_i, const mpass_slot_assignmen
 idx_t push_view(rmanifest *m, const mview_params &p)
 {
     idx_t mview = (idx_t)m->views.size;
-    arr_emplace_back(&m->views, *p.vmeta, *p.proj, *p.view, p.ssbo_user_data);
+    arr_emplace_back(&m->views, *p.vmeta, *p.proj, p.view_tf, p.ssbo_user_data);
     return mview;
 }
 

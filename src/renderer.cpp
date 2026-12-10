@@ -799,7 +799,7 @@ intern void init_rproxy_items(rproxy_items *pitems, const renderer_cfg &rcfg, me
 {
     init_slot_pool(&pitems->shaders, rcfg.acounts.shaders, &arenas->free_list);
     init_slot_pool(&pitems->techniques, rcfg.acounts.techniques, &arenas->free_list);
-    init_active_set_pool(&pitems->materials, rcfg.acounts.materials, rcfg.desc.material.block_sz, &arenas->free_list);
+    init_active_set_pool(&pitems->materials, rcfg.acounts.materials, rcfg.desc.material.user_data_sz, &arenas->free_list);
     init_slot_pool(&pitems->geometry, rcfg.acounts.geometries, &arenas->free_list);
     init_slot_pool(&pitems->drawables, rcfg.acounts.drawables, &arenas->free_list);
     init_active_set_pool(&pitems->transforms, rcfg.acounts.transforms, rcfg.desc.transform.user_data_sz, &arenas->free_list);

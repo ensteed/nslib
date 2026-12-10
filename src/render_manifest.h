@@ -279,8 +279,8 @@ struct mview_meta {
 struct mview
 {
     mview_meta vmeta;
-    mat4 view;
     mat4 proj;
+    rtransform_handle view_tf;
     // SSBO user data
     const void *ssbo_user_data;
 };
@@ -290,7 +290,7 @@ struct mview_params
     // View
     const mview_meta *vmeta;
     const mat4 *proj;
-    const mat4 *view;
+    rtransform_handle view_tf;
     // SSBO user data
     const void *ssbo_user_data;
 };
@@ -335,6 +335,7 @@ struct rmanifest
     u8 fif;
     u32 sim_step;
     s64 sim_dt_ns;
+    s64 sim_step_anchor_ns;
     // SSBO (for frame) user data
     const void *ssbo_user_data;
     array<rbuffer_target_fif> buffers;
@@ -354,6 +355,9 @@ struct create_rmanifest_params
     u32 sim_step;
     // How many ns does this step simulate (should be the sim fixed step)
     s64 sim_dt_ns;
+    // Step anchor ns what we should use to interpolate - includes any skipped frame ns to keep sim in sync with render
+    // wall clock
+    s64 sim_step_anchor_ns;
     // SSBO (for frame) user data
     const void *ssbo_user_data;
 };

@@ -1,11 +1,11 @@
 #pragma once
-
 #include "asset_defs.h"
 #include "containers/slot_pool.h"
 #include "containers/hmap.h"
 
 namespace nslib
 {
+u32 ctz(u64);
 
 template<typename T>
 struct asset_pool
@@ -23,6 +23,10 @@ struct asset_pool
     // Asset id to slot handle
     hmap<rid, asset_handle<T>> amap{};
     slot_pool<T> assets{};
+    // Sim dirty
+    array<u64> dirty{};
+    // Render dirty for those types that use it
+    array<u64> render_dirty{};
 };
 
 struct mem_arena_set
@@ -172,6 +176,7 @@ asset_item_ref<T> create_asset(asset_pool<T> *pool, const char *name)
         str_copy(&aref.item->name, name);
     }
     init_asset(aref.item);
+    mark_asset_dirty(pool, aref.hndl);
     return aref;
 }
 
@@ -179,19 +184,19 @@ template<typename T>
 asset_item_ref<T> create_asset(asset_pool<T> *pool, const T &copy, const char *new_asset_name)
 {
     asrt(pool);
-    auto cpy = create_asset(pool, nullptr);
-    if (is_valid(cpy)) {
-        rid gen_id = cpy.item->id;
-        *cpy.item = copy;
-        cpy.item->fl = &pool->fl;
-        cpy.item->frame_lin = pool->frame_linear;
-        cpy.item->stack = pool->stack;
-        cpy.item->id = gen_id;
+    auto dst = create_asset(pool, nullptr);
+    if (is_valid(dst)) {
+        rid gen_id = dst.item->id;
+        *dst.item = copy;
+        dst.item->fl = &pool->fl;
+        dst.item->frame_lin = pool->frame_linear;
+        dst.item->stack = pool->stack;
+        dst.item->id = gen_id;
         if (new_asset_name) {
-            str_copy(&cpy.item->name, new_asset_name);
+            str_copy(&dst.item->name, new_asset_name);
         }
     }
-    return cpy;
+    return dst;
 }
 
 template<typename T>
@@ -338,6 +343,8 @@ bool destroy_asset(asset_pool<T> *pool, asset_handle<T> hndl)
 
     asrt(hmap_remove(&pool->amap, sl->id));
     asrt(release_slot(&pool->assets, hndl));
+    bitset_clear_bit(hndl.sid.si, pool->dirty.data);
+    bitset_clear_bit(hndl.sid.si, pool->render_dirty.data);
     return true;
 }
 
@@ -347,6 +354,12 @@ bool destroy_asset(asset_cache *cache, asset_handle<T> hndl)
     asrt(cache);
     auto pool = get_asset_pool<T>(cache);
     return pool ? destroy_asset(pool, hndl) : false;
+}
+
+template<typename AssetType>
+bool mark_asset_dirty(asset_pool<AssetType> *pool, const slot_handle<AssetType> &hndl)
+{
+    return bitset_set_bit(hndl.sid.si, pool->dirty.data);
 }
 
 // Initialize cache of type T with memory and item budget. If either go over we assert.
@@ -363,6 +376,11 @@ void init_asset_pool(asset_pool<T> *pool, sizet memory_budget, u32 item_budget, 
     pool->stack = upstream.stack;
     init_slot_pool(&pool->assets, item_budget, &pool->fl);
     hmap_init(&pool->amap, &pool->fl, HMAP_DEFAULT_BUCKET_COUNT);
+    u32 entry_cnt = bitset_entry_count(item_budget);
+    arr_init(&pool->dirty, &pool->fl, entry_cnt);
+    arr_resize(&pool->dirty, entry_cnt);
+    arr_init(&pool->render_dirty, &pool->fl, entry_cnt);
+    arr_resize(&pool->render_dirty, entry_cnt);
 }
 
 template<typename T>
@@ -372,6 +390,8 @@ void terminate_asset_pool(asset_pool<T> *pool)
     for (auto item = asset_pool_begin(pool); is_valid(item); item = asset_pool_next(pool, item)) {
         destroy_asset(pool, item.hndl);
     }
+    arr_terminate(&pool->render_dirty);
+    arr_terminate(&pool->dirty);
     asrt(hmap_empty(&pool->amap));
     hmap_terminate(&pool->amap);
     // This will invalidate any handles we have for this cache
@@ -399,98 +419,19 @@ asset_pool<T> *create_asset_pool(asset_cache *cache, sizet memory_budget, u32 it
     return (asset_pool<T> *)cache->pools[T::type_id];
 }
 
-#define DEFINE_ASSET_POOL_TYPE(asset_type)                                                                                               \
-    using asset_type##_pool = asset_pool<asset_type>;                                                                                    \
-    using asset_type##_handle = asset_handle<asset_type>;                                                                                \
-    using asset_type##_item_ref = asset_item_ref<asset_type>;                                                                            \
-    using asset_type##_item_const_ref = asset_item_const_ref<asset_type>;                                                                \
-    inline asset_type##_pool *create_##asset_type##_pool(asset_cache *cache, sizet memory_budget, u32 item_budget)                       \
-    {                                                                                                                                    \
-        return create_asset_pool<asset_type>(cache, memory_budget, item_budget);                                                         \
-    }                                                                                                                                    \
-    inline asset_type##_pool *get_##asset_type##_pool(asset_cache *cache)                                                                \
-    {                                                                                                                                    \
-        return get_asset_pool<asset_type>(cache);                                                                                        \
-    }                                                                                                                                    \
-    inline const asset_type##_pool *get_##asset_type##_pool(const asset_cache &cache)                                                    \
-    {                                                                                                                                    \
-        return get_asset_pool<asset_type>(cache);                                                                                        \
-    }                                                                                                                                    \
-    inline bool destroy_##asset_type##_pool(asset_cache *cache)                                                                          \
-    {                                                                                                                                    \
-        return destroy_asset_pool<asset_type>(cache);                                                                                    \
-    }                                                                                                                                    \
-    inline asset_type##_item_ref create_##asset_type(asset_type##_pool *pool, const char *name = nullptr)                                \
-    {                                                                                                                                    \
-        return create_asset(pool, name);                                                                                                 \
-    }                                                                                                                                    \
-    inline asset_type##_item_ref create_##asset_type(asset_type##_pool *pool, const asset_type &copy, const char *new_name)              \
-    {                                                                                                                                    \
-        return create_asset(pool, copy, new_name);                                                                                       \
-    }                                                                                                                                    \
-    inline asset_type##_item_ref create_##asset_type(asset_cache *cache, const char *name = nullptr)                                     \
-    {                                                                                                                                    \
-        return create_asset<asset_type>(cache, name);                                                                                    \
-    }                                                                                                                                    \
-    inline asset_type##_item_ref create_##asset_type(asset_cache *cache, const asset_type &copy, const char *new_name)                   \
-    {                                                                                                                                    \
-        return create_asset(cache, copy, new_name);                                                                                      \
-    }                                                                                                                                    \
-    inline asset_type *get_##asset_type(asset_type##_pool *pool, asset_type##_handle hndl)                                               \
-    {                                                                                                                                    \
-        return get_asset(pool, hndl);                                                                                                    \
-    }                                                                                                                                    \
-    inline const asset_type *get_##asset_type(const asset_type##_pool &pool, asset_type##_handle hndl)                                   \
-    {                                                                                                                                    \
-        return get_asset(pool, hndl);                                                                                                    \
-    }                                                                                                                                    \
-    inline asset_type *get_##asset_type(asset_cache *cache, asset_type##_handle hndl)                                                    \
-    {                                                                                                                                    \
-        return get_asset(cache, hndl);                                                                                                   \
-    }                                                                                                                                    \
-    inline const asset_type *get_##asset_type(const asset_cache &cache, asset_type##_handle hndl)                                        \
-    {                                                                                                                                    \
-        return get_asset(cache, hndl);                                                                                                   \
-    }                                                                                                                                    \
-    inline asset_type##_item_ref find_##asset_type(asset_type##_pool *pool, rid id)                                                      \
-    {                                                                                                                                    \
-        return find_asset(pool, id);                                                                                                     \
-    }                                                                                                                                    \
-    inline asset_type##_item_ref find_##asset_type(asset_type##_pool *pool, const char *name)                                            \
-    {                                                                                                                                    \
-        return find_asset(pool, name);                                                                                                   \
-    }                                                                                                                                    \
-    inline asset_type##_item_const_ref find_##asset_type(const asset_type##_pool &pool, rid id)                                          \
-    {                                                                                                                                    \
-        return find_asset(pool, id);                                                                                                     \
-    }                                                                                                                                    \
-    inline asset_type##_item_const_ref find_##asset_type(const asset_type##_pool &pool, const char *name)                                \
-    {                                                                                                                                    \
-        return find_asset(pool, name);                                                                                                   \
-    }                                                                                                                                    \
-    inline asset_type##_item_ref find_##asset_type(asset_cache *cache, rid id)                                                           \
-    {                                                                                                                                    \
-        return find_asset<asset_type>(cache, id);                                                                                        \
-    }                                                                                                                                    \
-    inline asset_type##_item_ref find_##asset_type(asset_cache *cache, const char *name)                                                 \
-    {                                                                                                                                    \
-        return find_asset<asset_type>(cache, name);                                                                                      \
-    }                                                                                                                                    \
-    inline asset_type##_item_const_ref find_##asset_type(const asset_cache &cache, rid id)                                               \
-    {                                                                                                                                    \
-        return find_asset<asset_type>(cache, id);                                                                                        \
-    }                                                                                                                                    \
-    inline asset_type##_item_const_ref find_##asset_type(const asset_cache &cache, const char *name)                                     \
-    {                                                                                                                                    \
-        return find_asset<asset_type>(cache, name);                                                                                      \
-    }                                                                                                                                    \
-    inline bool destroy_##asset_type(asset_type##_pool *pool, asset_type##_handle hndl)                                                  \
-    {                                                                                                                                    \
-        return destroy_asset(pool, hndl);                                                                                                \
-    }                                                                                                                                    \
-    inline bool destroy_##asset_type(asset_cache *cache, asset_type##_handle hndl)                                                       \
-    {                                                                                                                                    \
-        return destroy_asset(cache, hndl);                                                                                               \
+template<typename T>
+void process_asset_updates(asset_pool<T> *apool) {
+    for (u32 di = 0; di < apool->dirty.size; ++di) {
+        u64 word = apool->dirty[di];
+        while (word) {
+            u32 bit = ctz(word);
+            u64 flag = make_flag(bit);
+            // Mark render update
+            set_flags(apool->render_dirty[di], flag);
+            unset_flags(word, flag);
+        }
+        apool->dirty[di] = word;
     }
+}
 
 } // namespace nslib

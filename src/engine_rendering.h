@@ -1,6 +1,8 @@
 #pragma once
 #include "model.h"
-#include "sim_region.h"
+#include "scene_viewport.h"
+#include "transform.h"
+#include "static_mesh.h"
 #include "render_manifest.h"
 
 namespace nslib
@@ -106,16 +108,14 @@ struct material_ssbo_user_data
     vec4 col;
 };
 
-void prepare_materials(rmanifest *m, asset_cache *cg);
 void update_cameras(sim_region *sr);
-void prepare_and_draw_region(rmanifest *m, sim_region *sr, asset_cache *cg, material *def_material);
 
 // Setup vert/index buffers (stream group) for this geometry type and get the runtime id for it
 u32 setup_geometry_stream_group(renderer *rndr);
 
-bool register_geometry(renderer *rndr, u32 stream_gp, geometry *geom, mem_arena *arena);
-u32 register_geometries(renderer *rndr, u32 stream_gp, geometry_pool *geoms, mem_arena *scratch);
-u32 register_geometries(renderer *rndr, u32 stream_gp, geometry *const geoms[], u32 count, mem_arena *scratch);
+bool register_geometry(renderer *rndr, geometry *geom, u32 stream_gp, mem_arena *arena);
+u32 register_geometries(renderer *rndr, geometry_pool *geoms, u32 stream_gp, mem_arena *scratch);
+u32 register_geometries(renderer *rndr, geometry *const geoms[], u32 count, u32 stream_gp, mem_arena *scratch);
 bool unregister_geometry(renderer *rndr, geometry *geom);
 u32 unregister_geometries(renderer *rndr, asset_pool<geometry> *geom_pool);
 u32 unregister_geometries(renderer *rndr, geometry *const geoms[], u32 count);
@@ -163,7 +163,13 @@ u32 unregister_drawables(renderer *rndr, static_mesh *const sms[], u32 count);
 
 // Remove transforms from the render dirty bitfield that have been confirmed by the renderer and register
 // transforms that are not registered yet
-void prepare_transforms(transform_tbl *tbl, u32 confirmed_step, renderer *rndr);
+void prepare_geometries(renderer *rndr, geometry_pool *geoms, u32 stream_gp, mem_arena *scratch);
+void prepare_textures(renderer *rndr, texture_pool *tex_pool, mem_arena *scratch);
+void prepare_techniques(renderer *rndr, technique_pool *techs, const shader_pool &sp, mem_arena *scratch);
+void prepare_materials(renderer *rndr, material_pool *mats, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch);
+void prepare_shaders(renderer *rndr, shader_pool *shdrs, mem_arena *scratch);
+void prepare_transforms(renderer *rndr, transform_tbl *tbl, u32 confirmed_step);
+
 void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp);
 void build_snapshot(platform_snapshot *ss, const build_platform_snapshot_params &ssp);
 

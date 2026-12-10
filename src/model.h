@@ -1,8 +1,10 @@
 #pragma once
+
 #include "asset_common.h"
 #include "math/vector4.h"
 #include "containers/array.h"
 #include "render_defs.h"
+
 
 namespace nslib
 {
@@ -312,6 +314,7 @@ pup_func(geometry)
 }
 
 // TEXTURE
+texture_item_ref create_asset(texture_pool *pool, const texture &copy, const char *new_asset_name);
 void init_asset(texture *tex);
 void release_ram_data(texture *tex);
 void terminate_asset(texture *tex);
@@ -320,6 +323,7 @@ u32 get_texture_pixel_count(const texture *tex);
 const char *load_texture(texture *tex, const char *path);
 
 // SHADER
+shader_item_ref create_asset(shader_pool *pool, const shader &copy, const char *new_asset_name);
 void init_asset(shader *shdr);
 void release_ram_data(shader *shdr);
 void terminate_asset(shader *shdr);
@@ -327,14 +331,17 @@ const char *load_shader(shader *shdr, const char *path);
 const char *get_shader_stage_str(shader_stage_type stype);
 
 // TECHNIQUE
+technique_item_ref create_asset(technique_pool *pool, const technique &copy, const char *new_asset_name);
 void init_asset(technique *tech);
 void terminate_asset(technique *tech);
 
 // MATERIAL
+material_item_ref create_asset(material_pool *pool, const material &copy, const char *new_asset_name);
 void init_asset(material *mat);
 void terminate_asset(material *mat);
 
 // GEOMETRY
+geometry_item_ref create_asset(geometry_pool *pool, const geometry &copy, const char *new_asset_name);
 void init_asset(geometry *geom);
 void release_ram_data(geometry *geom);
 void terminate_asset(geometry *geom);

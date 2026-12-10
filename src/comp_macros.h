@@ -6,7 +6,7 @@
     u64 flags;                                                                                                                             \
     u32 step_updated;
 
-#define DEFINE_COMP_TBL_TYPE(comp_name, system_t, system_cfg_t)                                                                            \
+#define COMP_TBL(comp_name, system_t, system_cfg_t)                                                                                        \
     using comp_name##_tbl = comp_table<comp_name, system_t>;                                                                               \
     inline comp_name##_tbl *add_##comp_name##_tbl(comp_db *cdb, sizet initial_capacity = 64, const system_cfg_t &sys_cfg = {})             \
     {                                                                                                                                      \
@@ -76,6 +76,18 @@
     {                                                                                                                                      \
         return remove_comp<comp_name, system_t>(ent);                                                                                      \
     }
+
+#define COMP_EMPTY_TBL_HOOKS(comp_name, system_t)                                                                                          \
+    inline void comp_added(comp_name##_tbl *, system_t *, idx_t)                                                                           \
+    {}                                                                                                                                     \
+    inline void comp_removed(comp_name##_tbl *, system_t *, idx_t)                                                                         \
+    {}
+
+#define COMP_EMPTY_INIT_TERM(comp_type)                                                                                                    \
+    inline void init_comp(comp_type *, mem_arena *)                                                                                        \
+    {}                                                                                                                                     \
+    inline void terminate_comp(comp_type *)                                                                                                \
+    {}
 
 #define PUP_COMP_COMMON                                                                                                                    \
     pup_member(entity);                                                                                                                    \
