@@ -1,5 +1,5 @@
 #pragma once
-#include "compdb.h"
+#include "comp_db.h"
 
 namespace nslib
 {

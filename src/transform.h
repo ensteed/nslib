@@ -1,6 +1,6 @@
 #pragma once
 
-#include "compdb.h" // IWYU pragma: export
+#include "comp_db.h" // IWYU pragma: export
 #include "comp_macros.h"
 #include "containers/slot_handle.h" // IWYU pragma: export
 #include "math/primitives.h"

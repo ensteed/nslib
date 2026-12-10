@@ -1,5 +1,9 @@
 #pragma once
-#include "model.h"
+#include "geometry.h"
+#include "texture.h"
+#include "material.h"
+#include "technique.h"
+#include "shader.h"
 #include "scene_viewport.h"
 #include "transform.h"
 #include "static_mesh.h"

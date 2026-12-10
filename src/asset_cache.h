@@ -199,6 +199,18 @@ asset_item_ref<T> create_asset(asset_pool<T> *pool, const T &copy, const char *n
     return dst;
 }
 
+// Copy create for asset types that have a renderer handle (rhndl) - the copy should not share the source's handle
+template<typename T>
+asset_item_ref<T> create_render_asset_helper(asset_pool<T> *pool, const T &copy, const char *new_asset_name)
+{
+    asrt(pool);
+    auto dst = create_asset<T>(pool, copy, new_asset_name);
+    if (is_valid(dst)) {
+        dst.item->rhndl = {};
+    }
+    return dst;
+}
+
 template<typename T>
 asset_item_ref<T> create_asset(asset_cache *cache, const char *new_asset_name)
 {

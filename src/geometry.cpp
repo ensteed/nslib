@@ -1,6 +1,4 @@
-#include "platform.h"
-#include "stb_image.h"
-#include "model.h"
+#include "geometry.h"
 #include "math/algorithm.h"
 
 namespace nslib
@@ -96,187 +94,35 @@ intern u32 CUBE_INDS_TRI_LIST[] = {
     20, 21, 22, 22, 21, 23, // -Y
 };
 
-template<typename T>
-intern asset_item_ref<T> create_render_asset_helper(asset_pool<T> *pool, const T &copy, const char *new_asset_name)
-{
-    asrt(pool);
-    auto dst = create_asset<T>(pool, copy, new_asset_name);
-    if (is_valid(dst)) {
-        dst.item->rhndl = {};
-    }
-    return dst;
-}
-
-texture_item_ref create_asset(texture_pool *pool, const texture &copy, const char *new_asset_name)
+geometry_item_ref create_asset(geometry_pool *pool, const geometry &copy, const char *new_asset_name)
 {
     return create_render_asset_helper(pool, copy, new_asset_name);
 }
 
-void init_asset(texture *tex)
-{}
-
-void release_ram_data(texture *tex)
+void init_asset(geometry *geom)
 {
-    mem_free(tex->pixels, tex->fl);
+    asrt(geom->sm_info.size == 0);
+    asrt(geom->inds.size == 0);
+    asrt(geom->verts.size == 0);
+    asrt(geom->skinned_verts_info.size == 0);
+    arr_init(&geom->verts, geom->fl);
+    arr_init(&geom->skinned_verts_info, geom->fl);
+    arr_init(&geom->inds, geom->fl);
+    arr_init(&geom->sm_info, geom->fl);
 }
 
-void terminate_asset(texture *tex)
+void release_ram_data(geometry *geom)
 {
-    release_ram_data(tex);
+    arr_terminate(&geom->verts);
+    arr_terminate(&geom->skinned_verts_info);
+    arr_terminate(&geom->inds);
+    arr_terminate(&geom->sm_info);
 }
 
-u32 get_texture_pixel_count(const texture *tex)
+void terminate_asset(geometry *geom)
 {
-    return tex->dims.w * tex->dims.h * (test_flags(tex->flags, make_flag(TEXTURE_CUBEMAP_BIT)) ? 6 : 1);
+    release_ram_data(geom);
 }
-
-u8 get_pixel_byte_size(texture_usage usage)
-{
-    switch (usage) {
-    case (texture_usage::ALBEDO):
-        return 4;
-    case (texture_usage::NORMAL):
-        return 2;
-    case (texture_usage::GRAYSCALE):
-        return 1;
-    case (texture_usage::HDR):
-        return 8;
-    default:
-        asrt_break("Unhandled texture usage type");
-        return 0;
-    }
-}
-
-sizet get_texture_memsize(const texture *tex)
-{
-    return get_texture_pixel_count(tex) * get_pixel_byte_size(tex->usage);
-}
-
-const char *load_texture(texture *tex, const char *path)
-{
-    s32 channels{};
-    auto stb_pixels = stbi_load(path, (s32 *)&tex->dims.w, (s32 *)&tex->dims.h, (s32 *)&channels, STBI_rgb_alpha);
-    if (!stb_pixels) {
-        return stbi_failure_reason();
-    }
-
-    if (channels != STBI_rgb_alpha) {
-        ilog("Converted %s from %d to %d channels", path, channels, STBI_rgb_alpha);
-        channels = STBI_rgb_alpha;
-    }
-    tex->usage = texture_usage::ALBEDO;
-    auto sz = get_texture_memsize(tex);
-    ilog("Allocating %lu bytes for texture (%lu bytes left in arena)", sz, tex->fl->total_size - tex->fl->used);
-    tex->pixels = mem_alloc(sz, tex->fl);
-    tex->mip_levels = 1;
-    memcpy(tex->pixels, stb_pixels, sz);
-    stbi_image_free(stb_pixels);
-    return nullptr;
-}
-
-shader_item_ref create_asset(shader_pool *pool, const shader &copy, const char *new_asset_name)
-{
-    return create_render_asset_helper(pool, copy, new_asset_name);
-}
-
-void init_asset(shader *shdr)
-{
-    arr_init(&shdr->stages, shdr->fl, 8);
-}
-
-void release_ram_data(shader *shdr)
-{
-    for (u32 i = 0; i < shdr->stages.size; ++i) {
-        arr_terminate(&shdr->stages[i].src);
-    }
-}
-
-void terminate_asset(shader *shdr)
-{
-    release_ram_data(shdr);
-    arr_terminate(&shdr->stages);
-}
-
-const char *load_shader(shader *shdr, const char *path)
-{
-    arr_resize(&shdr->stages, 2);
-    shdr->stages[0].stype = SHADER_STAGE_TYPE_VERTEX;
-    shdr->stages[1].stype = SHADER_STAGE_TYPE_FRAGMENT;
-    for (u32 i = 0; i < shdr->stages.size; ++i) {
-        auto cur_stage = &shdr->stages[i];
-        strncpy(cur_stage->entry_point, "main", SMALL_STR_LEN - 1);
-        string str(shdr->frame_lin, path);
-        str_append(&str, cur_stage->stype == SHADER_STAGE_TYPE_VERTEX ? ".vert.spv" : ".frag.spv");
-        arr_init(&cur_stage->src, shdr->fl);
-        platform_file_err_desc err{};
-        read_file(str_cstr(str), &cur_stage->src, 0, &err);
-        if (err.code != err_code::file::FILE_NO_ERROR) {
-            release_ram_data(shdr);
-            return err.str;
-        }
-        else {
-            ilog("%s: loaded %s from %s", ls(shdr->name), get_shader_stage_str(cur_stage->stype), ls(str));
-        }
-    }
-    return nullptr;
-}
-
-const char *get_shader_stage_str(shader_stage_type stype)
-{
-    switch (stype) {
-    case (SHADER_STAGE_TYPE_VERTEX):
-        return "vertex";
-    case (SHADER_STAGE_TYPE_FRAGMENT):
-        return "fragment";
-    case (SHADER_STAGE_TYPE_COMPUTE):
-        return "compute";
-    default:
-        return "undefined";
-    }
-}
-
-technique_item_ref create_asset(technique_pool *pool, const technique &copy, const char *new_asset_name)
-{
-    return create_render_asset_helper(pool, copy, new_asset_name);
-}
-
-void init_asset(technique *tech)
-{
-    arr_init(&tech->passes, tech->fl);
-}
-
-void terminate_asset(technique *tech)
-{
-    arr_terminate(&tech->passes);
-}
-
-material_item_ref create_asset(material_pool *pool, const material &copy, const char *new_asset_name)
-{
-    return create_render_asset_helper(pool, copy, new_asset_name);
-}
-
-void init_asset(material *mat)
-{
-    arr_init(&mat->techniques, mat->fl);
-}
-
-void process_material_updates(material_pool *mats)
-{
-    for (u32 di = 0; di < mats->dirty.size; ++di) {
-        u64 word = mats->dirty[di];
-        while (word) {
-            u32 bit = ctz(word);
-            u64 flag = make_flag(bit);
-            // Mark render update
-            set_flags(mats->render_dirty[di], flag);
-            unset_flags(word, flag);
-        }
-        mats->dirty[di] = word;
-    }
-}
-
-void terminate_asset(material *mat)
-{}
 
 void make_unit_rect(geometry *geom)
 {
@@ -386,36 +232,6 @@ idx_t find_subgeom_by_mat_slot(const geometry *geom, u32 mat_slot_ind)
         }
     }
     return INVALID_IDX;
-}
-
-geometry_item_ref create_asset(geometry_pool *pool, const geometry &copy, const char *new_asset_name)
-{
-    return create_render_asset_helper(pool, copy, new_asset_name);
-}
-
-void init_asset(geometry *geom)
-{
-    asrt(geom->sm_info.size == 0);
-    asrt(geom->inds.size == 0);
-    asrt(geom->verts.size == 0);
-    asrt(geom->skinned_verts_info.size == 0);
-    arr_init(&geom->verts, geom->fl);
-    arr_init(&geom->skinned_verts_info, geom->fl);
-    arr_init(&geom->inds, geom->fl);
-    arr_init(&geom->sm_info, geom->fl);
-}
-
-void release_ram_data(geometry *geom)
-{
-    arr_terminate(&geom->verts);
-    arr_terminate(&geom->skinned_verts_info);
-    arr_terminate(&geom->inds);
-    arr_terminate(&geom->sm_info);
-}
-
-void terminate_asset(geometry *geom)
-{
-    release_ram_data(geom);
 }
 
 } // namespace nslib

@@ -1,4 +1,4 @@
-#include "asset_common.h"
+#include "asset_cache.h"
 #include "json_archive.h"
 #include "platform.h"
 #include "renderer.h"

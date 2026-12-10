@@ -1,3 +1,5 @@
+#include "asset_cache.h"
+#include "asset_macros.h"
 #include "string_archive.h"
 #include "json_archive.h"
 #include "platform.h"

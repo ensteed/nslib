@@ -1,6 +1,6 @@
 #pragma once
 
-#include "asset_common.h"
+#include "asset_cache.h"
 #include "archive_common.h"
 #include "containers/string.h"
 #include "containers/hmap.h"

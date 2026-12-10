@@ -1,5 +1,5 @@
 #pragma once
-#include "compdb.h"
+#include "comp_db.h"
 #include "comp_macros.h"
 #include "render_defs.h"
 #include "containers/slot_pool.h"

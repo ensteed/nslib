@@ -1,7 +1,7 @@
 #pragma once
 #include "math/matrix4.h"
 #include "comp_macros.h"
-#include "compdb.h" // IWYU pragma: export
+#include "comp_db.h" // IWYU pragma: export
 
 namespace nslib
 {

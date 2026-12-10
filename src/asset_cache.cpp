@@ -3,36 +3,20 @@
 
 #include "util.h"
 #include "containers/string.h"
-#include "asset_common.h"
+#include "asset_cache.h"
 #include "hashfuncs.h"
 
 // robj type headers
-#include "model.h"
+#include "geometry.h"
+#include "texture.h"
+#include "material.h"
+#include "technique.h"
+#include "shader.h"
 
 namespace nslib
 {
 
 intern const sizet ASSET_TYPE_SIZE[ASSET_TYPE_USER] = {sizeof(geometry)};
-
-rid make_rid(const string &str)
-{
-    return {.id = hash_type(str, 0, 0)};
-}
-
-rid make_rid(const char *str)
-{
-    return {.id = hash_type(str, 0, 0)};
-}
-
-string to_str(const rid &id)
-{
-    return to_str(id.id);
-}
-
-rid generate_rid()
-{
-    return {.id = generate_unique_id()};
-}
 
 void init_asset_cache(asset_cache *cache, sizet overall_mem_budget, const mem_arena_set &upstream, const char *cache_name)
 {
