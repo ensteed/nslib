@@ -58,6 +58,8 @@ COMP_TBL(camera, null_type, null_type);
 COMP_EMPTY_TBL_HOOKS(camera, null_type);
 COMP_EMPTY_INIT_TERM(camera);
 
+void update_projection_mats(camera_tbl *tbl);
+
 void set_camera_fov(camera_tbl *tbl, idx_t cam, f32 fov, camera_fov_type ft = CAMERA_FOV_TYPE_VERTICAL);
 void set_camera_near_far(camera_tbl *tbl, idx_t cam, const vec2 &near_far);
 void set_camera_aspect(camera_tbl *tbl, idx_t cam, f32 ar);

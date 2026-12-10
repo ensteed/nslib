@@ -53,6 +53,8 @@ struct asset_cache
 // all assets in all pools
 void init_asset_cache(asset_cache *cache, sizet overall_mem_budget, const mem_arena_set &upstream, const char *name);
 
+void process_default_asset_updates(asset_cache *cache);
+
 // Initialize asset pools for all asset types the engine knows about. If overall mem budget is 0, will use the budgets
 // for each asset type. Both u32 and sizet budget pointers must be the same size as the number of default asset types
 void init_asset_cache_default_types(asset_cache *cache,
@@ -192,7 +194,7 @@ asset_item_ref<T> create_asset(asset_pool<T> *pool, const T &copy, const char *n
         dst.item->frame_lin = pool->frame_linear;
         dst.item->stack = pool->stack;
         dst.item->id = gen_id;
-        if constexpr (requires {dst.item->rhndl;}) {
+        if constexpr (requires { dst.item->rhndl; }) {
             dst.item->rhndl = {};
         }
         if (new_asset_name) {
@@ -423,7 +425,8 @@ asset_pool<T> *create_asset_pool(asset_cache *cache, sizet memory_budget, u32 it
 }
 
 template<typename T>
-void process_asset_updates(asset_pool<T> *apool) {
+void process_asset_updates(asset_pool<T> *apool)
+{
     for (u32 di = 0; di < apool->dirty.size; ++di) {
         u64 word = apool->dirty[di];
         while (word) {
@@ -435,6 +438,12 @@ void process_asset_updates(asset_pool<T> *apool) {
         }
         apool->dirty[di] = word;
     }
+}
+template<typename T>
+void process_asset_updates(asset_cache *cache)
+{
+    auto p = get_asset_pool<T>(cache);
+    process_asset_updates(p);
 }
 
 } // namespace nslib

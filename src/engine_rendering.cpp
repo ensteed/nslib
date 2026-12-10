@@ -186,42 +186,6 @@ intern u32 run_func_on_each_comp(CompTbl *pool, UploadFunc func)
     return success_count;
 }
 
-void update_cameras(sim_region *sr)
-{
-    camera_tbl *cam_tbl = get_camera_tbl(&sr->cdb);
-    transform_tbl *tf_tbl = get_transform_tbl(&sr->cdb);
-
-    // for (u32 i = 0; i < cam_tbl->entries.size; ++i) {
-    //     camera *cam = &cam_tbl->entries[i];
-    //     auto tf = get_comp(cam->entity, tf_tbl);
-
-    //     if (is_comp_dirty(*cam)) {
-    //         if (cam->ptype == CAMERA_PROJ_TYPE_PERSPECTIVE) {
-    //             cam->proj = cam->fov_type == CAMERA_FOV_TYPE_VERTICAL
-    //                             ? math::perspective_vfov(cam->fov, cam->aspect, cam->near_far.x, cam->near_far.y)
-    //                             : math::perspective_hfov(cam->fov, cam->aspect, cam->near_far.x, cam->near_far.y);
-    //         }
-    //         else {
-    //             f32 half_h, half_w;
-    //             if (cam->fov_type == CAMERA_FOV_TYPE_VERTICAL) {
-    //                 half_h = cam->fov * 0.5f;
-    //                 half_w = half_h * cam->aspect;
-    //             }
-    //             else {
-    //                 half_w = cam->fov * 0.5f;
-    //                 half_h = half_w / cam->aspect;
-    //             }
-    //             cam->proj = math::ortho(-half_w, half_w, half_h, -half_h, cam->near_far.x, cam->near_far.y);
-    //         }
-    //     }
-
-    //     // We compute this on every frame - likely cheaper than looking up to see if each transform has a cam comp and
-    //     // marking it dirty if it does
-    //     cam->view = math::inverse(tf->cached);
-    //     cam->proj_view = cam->proj * cam->view;
-    // }
-}
-
 u32 setup_geometry_stream_group(renderer *rndr)
 {
     geometry_stream_group_desc desc{};
@@ -594,11 +558,18 @@ bool push_upsert_material(renderer *rndr, material *mat, const texture_pool &txp
 
 u32 push_upsert_materials(renderer *rndr, material_pool *mat_pool, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch)
 {
-    auto upload_func = [rndr, txpool, tpool, scratch](material *mat) -> bool { return push_upsert_material(rndr, mat, txpool, tpool, scratch); };
+    auto upload_func = [rndr, txpool, tpool, scratch](material *mat) -> bool {
+        return push_upsert_material(rndr, mat, txpool, tpool, scratch);
+    };
     return run_func_on_each_asset(mat_pool, upload_func);
 }
 
-u32 push_upsert_materials(renderer *rndr, material *const mats[], u32 count, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch)
+u32 push_upsert_materials(renderer *rndr,
+                          material *const mats[],
+                          u32 count,
+                          const texture_pool &txpool,
+                          const technique_pool &tpool,
+                          mem_arena *scratch)
 {
     u32 cnt{0};
     for (u32 i = 0; i < count; ++i) {
@@ -814,6 +785,29 @@ void prepare_transforms(renderer *rndr, transform_tbl *tbl, u32 confirmed_step)
             unset_flags(word, flag);
         }
     }
+}
+
+void prepare_assets(renderer *rndr, asset_cache *ac, u32 geom_stream_gp, mem_arena *scratch)
+{
+    auto shdr_pool = get_shader_pool(ac);
+    auto tech_pool = get_technique_pool(ac);
+    auto tex_pool = get_texture_pool(ac);
+    prepare_geometries(rndr, get_geometry_pool(ac), geom_stream_gp, scratch);
+    prepare_textures(rndr, tex_pool, scratch);
+    prepare_shaders(rndr, shdr_pool, scratch);
+    prepare_techniques(rndr, tech_pool, *shdr_pool, scratch);
+    prepare_materials(rndr, get_material_pool(ac), *tex_pool, *tech_pool, scratch);
+}
+
+void prepare_components(renderer *rndr, comp_db *cdb, u32 confirmed_step)
+{
+    prepare_transforms(rndr, get_transform_tbl(cdb), confirmed_step);
+}
+
+void prepare_for_snapshot(const snapshot_prep_params &p)
+{
+    prepare_assets(p.rndr, p.ac, p.geom_stream_gp, p.scratch);
+    prepare_components(p.rndr, p.cdb, p.confirmed_step);
 }
 
 void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)

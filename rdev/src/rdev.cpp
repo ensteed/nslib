@@ -141,6 +141,8 @@ struct rdev_app_ctxt
     input_keymap global_km;
     input_keymap_stack stack;
 
+    u32 main_geom_stream_gp;
+
     u32 cam_id;
     vec2 mpos;
     svec2 movement;
@@ -449,18 +451,13 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     p.pform_timer = &ctxt->time_pts;
     if (!init_renderer(&app->rndr, p)) return false;
 
-    auto geom_stream_gp = setup_geometry_stream_group(&app->rndr);
+    app->main_geom_stream_gp = setup_geometry_stream_group(&app->rndr);
     auto rbp = build_and_compile_render_blueprint(&app->rndr, app);
 
 #ifdef USE_IMGUI
     auto pass_id = find_rbp_pass(rbp.item, IMGUI_PASS_ID);
     init_imgui(&app->rndr, rbp.item->passes[pass_id], p.win_hndl);
 #endif
-
-    push_upsert_geometries(&app->rndr, geom_pool, geom_stream_gp, &ctxt->arenas.stack);
-    push_upsert_textures(&app->rndr, tex_pool, &ctxt->arenas.stack);
-    push_upsert_shaders(&app->rndr, shdr_pool, &ctxt->arenas.stack);
-    push_upsert_techniques(&app->rndr, tech_pool, *shdr_pool, &ctxt->arenas.stack);
 
     // Create render targets
     // upsert_rtexture_target(&app->rndr, TEXTURE_TARGET_COLOR(MAIN_PASS_COLOR_NAME));
@@ -568,7 +565,8 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
         map_input_frame(&app->stack, &ctxt->feventq);
         simulate(ctxt, app, FIXED_DT);
         update_world_transforms(tf_tbl);
-        // process_material_updates(mats);
+        process_default_asset_updates(&app->cg);
+
         app->accum_ns -= FIXED_STEP_NS;
         app->step_anchor_ns += FIXED_STEP_NS;
         ++app->step_count;
@@ -583,9 +581,12 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
         // Update our confirmed step
         update_confirmed_sim_step(&app->rt);
 
-        prepare_transforms(&app->rndr, get_transform_tbl(&app->rgn.cdb), app->rt.confirmed_step);
-        prepare_materials(
-            &app->rndr, get_material_pool(&app->cg), *get_texture_pool(&app->cg), *get_technique_pool(&app->cg), &ctxt->arenas.stack);
+        prepare_for_snapshot({.rndr = &app->rndr,
+                              .ac = &app->cg,
+                              .cdb = &app->rgn.cdb,
+                              .geom_stream_gp = app->main_geom_stream_gp,
+                              .confirmed_step = app->rt.confirmed_step,
+                              .scratch = &ctxt->arenas.stack});
 
         sim_snapshot *ss = get_sim_write_slot(&app->rt);
         build_sim_snapshot_params ssp{

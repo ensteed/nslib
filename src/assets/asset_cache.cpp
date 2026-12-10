@@ -1,10 +1,4 @@
-
-#include <cstring>
-
-#include "../util.h"
-#include "../containers/string.h"
 #include "asset_cache.h"
-#include "../hashfuncs.h"
 
 // robj type headers
 #include "geometry.h"
@@ -28,6 +22,15 @@ void init_asset_cache(asset_cache *cache, sizet overall_mem_budget, const mem_ar
     cache->frame_linear = upstream.frame_linear;
     cache->stack = upstream.stack;
     arr_init(&cache->pools, &cache->arena, ASSET_TYPE_USER);
+}
+
+void process_default_asset_updates(asset_cache *cache)
+{
+    process_asset_updates<geometry>(cache);
+    process_asset_updates<texture>(cache);
+    process_asset_updates<material>(cache);
+    process_asset_updates<technique>(cache);
+    process_asset_updates<shader>(cache);
 }
 
 #define POOL_SIZE(type) sizeof(asset_pool<type>)

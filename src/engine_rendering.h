@@ -88,6 +88,15 @@ struct render_job_cb_entry
 
 using render_job_cb_hmap = hmap<rid, render_job_cb_entry>;
 
+struct snapshot_prep_params {
+    renderer *rndr;
+    asset_cache *ac;
+    comp_db *cdb;
+    u32 geom_stream_gp;
+    u32 confirmed_step;
+    mem_arena *scratch;
+};
+
 struct build_sim_snapshot_params
 {
     u32 step;
@@ -111,8 +120,6 @@ struct material_ssbo_user_data
 {
     vec4 col;
 };
-
-void update_cameras(sim_region *sr);
 
 // Setup vert/index buffers (stream group) for this geometry type and get the runtime id for it
 u32 setup_geometry_stream_group(renderer *rndr);
@@ -169,10 +176,15 @@ u32 push_destroy_drawables(renderer *rndr, static_mesh *const sms[], u32 count);
 // transforms that are not registered yet
 void prepare_geometries(renderer *rndr, geometry_pool *geoms, u32 stream_gp, mem_arena *scratch);
 void prepare_textures(renderer *rndr, texture_pool *tex_pool, mem_arena *scratch);
+void prepare_shaders(renderer *rndr, shader_pool *shdrs, mem_arena *scratch);
 void prepare_techniques(renderer *rndr, technique_pool *techs, const shader_pool &sp, mem_arena *scratch);
 void prepare_materials(renderer *rndr, material_pool *mats, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch);
-void prepare_shaders(renderer *rndr, shader_pool *shdrs, mem_arena *scratch);
+
 void prepare_transforms(renderer *rndr, transform_tbl *tbl, u32 confirmed_step);
+
+void prepare_assets(renderer *rndr, asset_cache *ac, u32 geom_stream_gp, mem_arena *scratch);
+void prepare_components(renderer *rndr, comp_db *cdb, u32 confirmed_step);
+void prepare_for_snapshot(const snapshot_prep_params &p);
 
 void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp);
 void build_snapshot(platform_snapshot *ss, const build_platform_snapshot_params &ssp);
