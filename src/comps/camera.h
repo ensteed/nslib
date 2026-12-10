@@ -1,5 +1,5 @@
 #pragma once
-#include "math/matrix4.h"
+#include "../math/matrix4.h"
 #include "comp_macros.h"
 #include "comp_db.h" // IWYU pragma: export
 

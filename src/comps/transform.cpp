@@ -1,4 +1,4 @@
-#include "platform.h"
+#include "../platform.h"
 #include "transform.h"
 
 namespace nslib {

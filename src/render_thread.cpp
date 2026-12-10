@@ -5,7 +5,7 @@
 #include "logging.h"
 
 #if defined(USE_IMGUI)
-    #include "imgui/imgui.h"
+    #include "third_party/imgui/imgui.h"
 #endif
 
 namespace nslib
@@ -14,7 +14,7 @@ namespace nslib
 // Both must run on the thread that owns the imgui allocator (the platform thread) -
 // IM_NEW/IM_DELETE route through rndr->imgui.fl, which is not thread-safe. The render
 // thread may READ the returned ImDrawData (RenderDrawData) but must never free it.
-// Requires: #include "imgui/imgui.h"
+// Requires: #include "third_party/imgui/imgui.h"
 
 // Deep-copies src into a freshly allocated ImDrawData. Valid until you free_imgui_draw_data it,
 // independent of imgui's next NewFrame(). src must be live (post-Render, pre-next-NewFrame).

@@ -1,5 +1,5 @@
 #include "geometry.h"
-#include "math/algorithm.h"
+#include "../math/algorithm.h"
 
 namespace nslib
 {

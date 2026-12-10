@@ -13,8 +13,8 @@
 //-----------------------------------------------------------------------------
 
 #pragma once
-#include "../basic_types.h"
-#include "../logging.h"
+#include "../../basic_types.h"
+#include "../../logging.h"
 //---- Define assertion handler. Defaults to calling assert().
 // If your macro uses multiple statements, make sure is enclosed in a 'do { .. } while (0)' block so it can be used as a single statement.
 #define IM_ASSERT(_EXPR)  asrt(_EXPR)
@@ -71,9 +71,9 @@
 
 //---- Avoid multiple STB libraries implementations, or redefine path/filenames to prioritize another version
 // By default the embedded implementations are declared static and not available outside of Dear ImGui sources files.
-/* #define IMGUI_STB_TRUETYPE_FILENAME   "../stb_truetype.h" */
-#define IMGUI_STB_RECT_PACK_FILENAME  "../stb_rect_pack.h"
-#define IMGUI_STB_SPRINTF_FILENAME    "../stb_sprintf.h"    // only used if IMGUI_USE_STB_SPRINTF is defined.
+/* #define IMGUI_STB_TRUETYPE_FILENAME   "../stb/stb_truetype.h" */
+#define IMGUI_STB_RECT_PACK_FILENAME  "../stb/stb_rect_pack.h"
+#define IMGUI_STB_SPRINTF_FILENAME    "../stb/stb_sprintf.h"    // only used if IMGUI_USE_STB_SPRINTF is defined.
 //#define IMGUI_DISABLE_STB_TRUETYPE_IMPLEMENTATION
 #define IMGUI_DISABLE_STB_RECT_PACK_IMPLEMENTATION
 #define IMGUI_DISABLE_STB_SPRINTF_IMPLEMENTATION                   // only disabled if IMGUI_USE_STB_SPRINTF is defined.

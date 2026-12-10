@@ -1,4 +1,4 @@
-#include "stb_image.h"
+#include "../third_party/stb/stb_image.h"
 #include "texture.h"
 
 namespace nslib

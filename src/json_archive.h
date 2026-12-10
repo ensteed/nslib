@@ -1,7 +1,7 @@
 #pragma once
 
 #include "archive_common.h"
-#include "containers/cjson.h"
+#include "third_party/cjson/cjson.h"
 #include "containers/string.h"
 #include "containers/hset.h"
 #include "containers/hmap.h"

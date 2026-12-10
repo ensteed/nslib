@@ -1,5 +1,5 @@
 #include "camera.h"
-#include "containers/slot_pool.h"
+#include "../containers/slot_pool.h"
 
 namespace nslib
 {

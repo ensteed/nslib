@@ -39,3 +39,7 @@ sudo apt install libvulkan-dev vulkan-tools
 mkdir build && cd build
 cmake ..
 make -j
+
+* Third-Party Libraries
+nslib vendors Dear ImGui, cJSON, Vulkan Memory Allocator and several stb libraries under =src/third_party=, and uses SDL as
+a submodule. See [[file:src/third_party/README.org][src/third_party/README.org]] for authors, versions and licenses.

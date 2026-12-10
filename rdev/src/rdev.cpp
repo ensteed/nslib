@@ -1,10 +1,10 @@
-#include "asset_cache.h"
+#include "assets/asset_cache.h"
 #include "json_archive.h"
 #include "platform.h"
 #include "renderer.h"
 #include "input_mapping.h"
 #include "sim_region.h"
-#include "camera.h"
+#include "comps/camera.h"
 #include "basic_types.h"
 #include "engine_rendering.h"
 #include "render_manifest.h"
@@ -15,7 +15,7 @@
     #include "profiling.h"
 #endif
 #ifdef USE_IMGUI
-    #include "imgui/imgui.h"
+    #include "third_party/imgui/imgui.h"
 #endif
 
 using namespace nslib;

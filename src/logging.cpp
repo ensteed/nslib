@@ -5,7 +5,7 @@
 #include "platform.h"
 #include "logging.h"
 #include "threads.h"
-#include "stb_sprintf.h"
+#include "third_party/stb/stb_sprintf.h"
 
 #define MAX_CALLBACKS 32
 #define LOG_USE_COLOR

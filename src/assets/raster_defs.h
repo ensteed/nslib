@@ -1,6 +1,6 @@
 #pragma once
-#include "archive_common.h"
-#include "math/vector4.h"
+#include "../archive_common.h"
+#include "../math/vector4.h"
 
 namespace nslib
 {

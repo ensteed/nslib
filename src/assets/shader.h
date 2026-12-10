@@ -1,8 +1,8 @@
 #pragma once
 #include "asset_cache.h" // IWYU pragma: export
 #include "asset_macros.h"
-#include "containers/array.h"
-#include "render_defs.h"
+#include "../containers/array.h"
+#include "../render_defs.h"
 
 namespace nslib
 {

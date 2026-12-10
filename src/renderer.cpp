@@ -6,9 +6,9 @@
 #include "render_manifest.h"
 
 #ifdef USE_IMGUI
-    #include "imgui/imgui.h"
-    #include "imgui/imgui_impl_sdl3.h"
-    #include "imgui/imgui_impl_vulkan.h"
+    #include "third_party/imgui/imgui.h"
+    #include "third_party/imgui/imgui_impl_sdl3.h"
+    #include "third_party/imgui/imgui_impl_vulkan.h"
     #include "SDL3/SDL_events.h"
 #endif
 

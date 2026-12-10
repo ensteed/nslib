@@ -1,5 +1,5 @@
 #pragma once
-#include "containers/hmap.h"
+#include "../containers/hmap.h"
 #include "comp_defs.h"
 
 namespace nslib

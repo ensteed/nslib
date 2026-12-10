@@ -1,10 +1,10 @@
 
 #include <cstring>
 
-#include "util.h"
-#include "containers/string.h"
+#include "../util.h"
+#include "../containers/string.h"
 #include "asset_cache.h"
-#include "hashfuncs.h"
+#include "../hashfuncs.h"
 
 // robj type headers
 #include "geometry.h"

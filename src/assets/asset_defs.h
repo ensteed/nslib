@@ -1,5 +1,5 @@
 #pragma once
-#include "rid.h"
+#include "../rid.h"
 
 namespace nslib
 {

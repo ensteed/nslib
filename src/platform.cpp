@@ -17,8 +17,8 @@
 #include "math/primitives.h"
 #include "platform.h"
 #include "logging.h"
-#include "containers/cjson.h"
-#include "imgui/imgui_impl_sdl3.h"
+#include "third_party/cjson/cjson.h"
+#include "third_party/imgui/imgui_impl_sdl3.h"
 
 #include "SDL3/SDL_events.h"
 #include "SDL3/SDL_log.h"

@@ -1,0 +1,26 @@
+* Third-party libraries
+Everything in this folder is written by other people and vendored here unmodified, except for the nslib glue files
+listed at the bottom. Each library remains under its own license - the license text is kept with the library.
+
+| Library                 | Folder | Version             | Author                              | License                   | Upstream                                                           |
+|-------------------------+--------+---------------------+-------------------------------------+---------------------------+--------------------------------------------------------------------|
+| Dear ImGui              | imgui  | 1.92.0 WIP (19194)  | Omar Cornut and contributors        | MIT                       | https://github.com/ocornut/imgui                                   |
+| cJSON                   | cjson  | 1.7.16              | Dave Gamble and cJSON contributors  | MIT                       | https://github.com/DaveGamble/cJSON                                |
+| Vulkan Memory Allocator | vk     | 3.1.0               | Advanced Micro Devices, Inc.        | MIT                       | https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator  |
+| stb_image               | stb    | 2.29                | Sean Barrett and contributors       | MIT or public domain      | https://github.com/nothings/stb                                    |
+| stb_rect_pack           | stb    | 1.01                | Sean Barrett and contributors       | MIT or public domain      | https://github.com/nothings/stb                                    |
+| stb_sprintf             | stb    | 1.10                | Sean Barrett and contributors       | MIT or public domain      | https://github.com/nothings/stb                                    |
+| stb_truetype            | stb    | 1.26                | Sean Barrett and contributors       | MIT or public domain      | https://github.com/nothings/stb                                    |
+
+** Where the license text lives
+- Dear ImGui :: =imgui/LICENSE.txt=
+- cJSON :: header comment of =cjson/cjson.h= and =cjson/cjson.c=
+- Vulkan Memory Allocator :: header comment of =vk/vk_mem_alloc.h=
+- stb :: end of each =stb/stb_*.h=
+
+SDL is also used, as a git submodule under =deps/SDL= (zlib license, see =deps/SDL/LICENSE.txt=).
+
+** nslib glue (not upstream code)
+- =stb/*.cpp= and =vk/vk_mem_alloc.cpp= :: the single translation unit each header-only library asks for, which also
+  routes the library's asserts and allocations through nslib.
+- =imgui/imconfig.h= :: upstream's config file, edited to use nslib's assert and the stb copies in =stb/=.

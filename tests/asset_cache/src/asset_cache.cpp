@@ -1,10 +1,10 @@
 #include "platform.h"
 #include "logging.h"
 #include "threads.h"
-#include "asset_cache.h"
+#include "assets/asset_cache.h"
 #include "rid.h"
-#include "geometry.h"
-#include "texture.h"
+#include "assets/geometry.h"
+#include "assets/texture.h"
 
 using namespace nslib;
 

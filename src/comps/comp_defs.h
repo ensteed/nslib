@@ -1,5 +1,5 @@
 #pragma once
-#include "containers/string.h"
+#include "../containers/string.h"
 
 namespace nslib
 {

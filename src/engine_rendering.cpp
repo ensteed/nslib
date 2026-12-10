@@ -1,6 +1,6 @@
 #include "sim_region.h"
 #include "engine_rendering.h"
-#include "camera.h"
+#include "comps/camera.h"
 #include "platform.h"
 #include "sim_snapshot.h"
 

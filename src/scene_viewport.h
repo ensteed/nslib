@@ -1,7 +1,7 @@
 #pragma once
 #include "render_defs.h"
 #include "math/primitives.h"
-#include "comp_defs.h"
+#include "comps/comp_defs.h"
 
 namespace nslib
 {

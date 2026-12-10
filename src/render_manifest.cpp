@@ -2,8 +2,8 @@
 #include "vkr_utils.h"
 #include "render_manifest_draw_params.h"
 #ifdef USE_IMGUI
-    #include "imgui/imgui.h"
-    #include "imgui/imgui_impl_vulkan.h"
+    #include "third_party/imgui/imgui.h"
+    #include "third_party/imgui/imgui_impl_vulkan.h"
 #endif
 
 namespace nslib

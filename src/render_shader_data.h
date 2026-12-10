@@ -1,5 +1,5 @@
 #pragma once
-#include "material.h"
+#include "assets/material.h"
 #include "math/vector4.h"
 #include "math/matrix4.h"
 

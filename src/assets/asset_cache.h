@@ -1,7 +1,7 @@
 #pragma once
 #include "asset_defs.h"
-#include "containers/slot_pool.h"
-#include "containers/hmap.h"
+#include "../containers/slot_pool.h"
+#include "../containers/hmap.h"
 
 namespace nslib
 {

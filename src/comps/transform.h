@@ -2,9 +2,9 @@
 
 #include "comp_db.h" // IWYU pragma: export
 #include "comp_macros.h"
-#include "containers/slot_handle.h" // IWYU pragma: export
-#include "math/primitives.h"
-#include "render_defs.h"
+#include "../containers/slot_handle.h" // IWYU pragma: export
+#include "../math/primitives.h"
+#include "../render_defs.h"
 
 
 namespace nslib
