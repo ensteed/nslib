@@ -4,11 +4,6 @@
 namespace nslib
 {
 
-texture_item_ref create_asset(texture_pool *pool, const texture &copy, const char *new_asset_name)
-{
-    return create_render_asset_helper(pool, copy, new_asset_name);
-}
-
 void init_asset(texture *tex)
 {}
 

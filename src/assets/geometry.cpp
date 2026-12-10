@@ -94,11 +94,6 @@ intern u32 CUBE_INDS_TRI_LIST[] = {
     20, 21, 22, 22, 21, 23, // -Y
 };
 
-geometry_item_ref create_asset(geometry_pool *pool, const geometry &copy, const char *new_asset_name)
-{
-    return create_render_asset_helper(pool, copy, new_asset_name);
-}
-
 void init_asset(geometry *geom)
 {
     asrt(geom->sm_info.size == 0);

@@ -32,7 +32,6 @@ struct texture
 
 DEFINE_ASSET_POOL_TYPE(texture);
 
-texture_item_ref create_asset(texture_pool *pool, const texture &copy, const char *new_asset_name);
 void init_asset(texture *tex);
 void release_ram_data(texture *tex);
 void terminate_asset(texture *tex);

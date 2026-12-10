@@ -4,11 +4,6 @@
 namespace nslib
 {
 
-shader_item_ref create_asset(shader_pool *pool, const shader &copy, const char *new_asset_name)
-{
-    return create_render_asset_helper(pool, copy, new_asset_name);
-}
-
 void init_asset(shader *shdr)
 {
     arr_init(&shdr->stages, shdr->fl, 8);

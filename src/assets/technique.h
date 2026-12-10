@@ -43,7 +43,6 @@ struct technique
 
 DEFINE_ASSET_POOL_TYPE(technique);
 
-technique_item_ref create_asset(technique_pool *pool, const technique &copy, const char *new_asset_name);
 void init_asset(technique *tech);
 void terminate_asset(technique *tech);
 

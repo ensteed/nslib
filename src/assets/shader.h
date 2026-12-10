@@ -31,7 +31,6 @@ struct shader
 
 DEFINE_ASSET_POOL_TYPE(shader);
 
-shader_item_ref create_asset(shader_pool *pool, const shader &copy, const char *new_asset_name);
 void init_asset(shader *shdr);
 void release_ram_data(shader *shdr);
 void terminate_asset(shader *shdr);

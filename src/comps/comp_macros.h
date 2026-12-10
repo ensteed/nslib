@@ -4,7 +4,12 @@
     static constexpr const u32 type_id = COMP_TYPE_##type;                                                                                 \
     ent_id entity;                                                                                                                         \
     u64 flags;                                                                                                                             \
-    u32 step_updated;
+    u32 step_updated;                                                                                                                      \
+    void *user;
+
+#define PUP_COMP_COMMON                                                                                                                    \
+    pup_member(entity);                                                                                                                    \
+    pup_member(flags)
 
 #define COMP_TBL(comp_name, system_t, system_cfg_t)                                                                                        \
     using comp_name##_tbl = comp_table<comp_name, system_t>;                                                                               \
@@ -88,7 +93,3 @@
     {}                                                                                                                                     \
     inline void terminate_comp(comp_type *)                                                                                                \
     {}
-
-#define PUP_COMP_COMMON                                                                                                                    \
-    pup_member(entity);                                                                                                                    \
-    pup_member(flags)

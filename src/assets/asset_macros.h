@@ -7,12 +7,14 @@
     rid id;                                                                                                                                \
     string name;                                                                                                                           \
     u64 flags;                                                                                                                             \
+    void *user;                                                                                                                            \
     mem_arena *fl;                                                                                                                         \
     mem_arena *frame_lin;                                                                                                                  \
     mem_arena *stack;
 
 #define PUP_ASSET                                                                                                                          \
     pup_member(id);                                                                                                                        \
+    pup_member(name);                                                                                                                      \
     pup_member(flags)
 
 #define DEFINE_ASSET_POOL_TYPE(asset_type)                                                                                                 \

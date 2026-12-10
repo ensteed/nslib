@@ -26,11 +26,6 @@ struct transform
     transform_trs prev_world;
     rtransform_handle rhndl;
     tf_heirarchy h;
-    // Optional and owned by the sim side. When this transform is snapshotted, this pointer is handed to the transform SSBO's
-    // capture_user_data_func (sim thread), which copies whatever it needs into a fixed size block owned by the renderer. That copy - never
-    // this pointer - is what fill_block_func receives on the render thread. Ignored if the transform SSBO is configured with a user_data_sz
-    // of 0.
-    void *ssbo_sim_user;
 };
 
 struct removed_transform_entry

@@ -79,7 +79,6 @@ pup_func(geometry)
 
 DEFINE_ASSET_POOL_TYPE(geometry);
 
-geometry_item_ref create_asset(geometry_pool *pool, const geometry &copy, const char *new_asset_name);
 void init_asset(geometry *geom);
 void release_ram_data(geometry *geom);
 void terminate_asset(geometry *geom);

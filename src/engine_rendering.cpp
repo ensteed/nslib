@@ -853,7 +853,7 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
         cur_dst_v->ssbo_user_data = nullptr;
         if (vssbo->capture_user_data_func && vssbo->user_data_sz > 0) {
             cur_dst_v->ssbo_user_data = mem_alloc(vssbo->user_data_sz, &ss->arena);
-            vssbo->capture_user_data_func(cur_dst_v->ssbo_user_data, cur_src_v->ssbo_sim_user);
+            vssbo->capture_user_data_func(cur_dst_v->ssbo_user_data, cur_src_v);
         }
 
         cur_dst_v->vdata.layer_mask = cur_src_v->layer_mask;
@@ -897,7 +897,7 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
             if (pssbo->user_data_sz > 0) {
                 asrt(pssbo->capture_user_data_func);
                 dst_vp_pass->ssbo_user_data = mem_alloc(pssbo->user_data_sz, &ss->arena);
-                pssbo->capture_user_data_func(dst_vp_pass->ssbo_user_data, src_vp_pass->ssbo_sim_user);
+                pssbo->capture_user_data_func(dst_vp_pass->ssbo_user_data, src_vp_pass);
             }
 
             dst_vp_pass->targets.size = src_vp_pass->targets.size;
@@ -944,7 +944,7 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
             if (tssbo->user_data_sz > 0) {
                 asrt(tssbo->capture_user_data_func);
                 dst->ssbo_user_data = mem_alloc(tssbo->user_data_sz, &ss->arena);
-                tssbo->capture_user_data_func(dst->ssbo_user_data, src->ssbo_sim_user);
+                tssbo->capture_user_data_func(dst->ssbo_user_data, src);
             }
 
             unset_flags(word, make_flag(bit));

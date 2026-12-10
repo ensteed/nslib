@@ -568,7 +568,7 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
         map_input_frame(&app->stack, &ctxt->feventq);
         simulate(ctxt, app, FIXED_DT);
         update_world_transforms(tf_tbl);
-        //process_material_updates(mats);
+        // process_material_updates(mats);
         app->accum_ns -= FIXED_STEP_NS;
         app->step_anchor_ns += FIXED_STEP_NS;
         ++app->step_count;
@@ -629,12 +629,12 @@ intern void terminate_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     terminate_keymap(&app->global_km);
     terminate_keymap(&app->movement_km);
     terminate_keymap_stack(&app->stack);
-    
+
     remove_transform_tbl(&app->rgn.cdb);
     remove_camera_tbl(&app->rgn.cdb);
     remove_static_mesh_tbl(&app->rgn.cdb);
     terminate_sim_region(&app->rgn);
-    
+
     terminate_asset_cache_default_types(&app->cg);
 }
 

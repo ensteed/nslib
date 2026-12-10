@@ -81,7 +81,6 @@ pup_func(material)
 
 DEFINE_ASSET_POOL_TYPE(material);
 
-material_item_ref create_asset(material_pool *pool, const material &copy, const char *new_asset_name);
 void init_asset(material *mat);
 void terminate_asset(material *mat);
 
