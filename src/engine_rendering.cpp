@@ -258,7 +258,7 @@ u32 setup_geometry_stream_group(renderer *rndr)
     return push_geometry_stream_group(rndr, desc);
 }
 
-bool register_geometry(renderer *rndr, geometry *geom, u32 stream_gp, mem_arena *scratch)
+bool push_upsert_geometry(renderer *rndr, geometry *geom, u32 stream_gp, mem_arena *scratch)
 {
     ilog("Syncing geom id: %s  name: %s", ls(geom->name), str_cstr(geom->name));
     asrt(geom->verts.size > 0);
@@ -314,7 +314,7 @@ bool register_geometry(renderer *rndr, geometry *geom, u32 stream_gp, mem_arena 
     cinf.subgeoms = tmp_sgeoms;
     cinf.topology = (rgeom_topology)geom->topology;
 
-    geom->rhndl = create_rgeometry(rndr, cinf);
+    geom->rhndl = upsert_rgeometry(rndr, cinf);
     bool result = get_and_log_upload_asset_result(geom);
 
     mem_free(tmp_inds, scratch);
@@ -326,39 +326,39 @@ bool register_geometry(renderer *rndr, geometry *geom, u32 stream_gp, mem_arena 
 }
 
 // Great use for a stack arena - will work
-u32 register_geometries(renderer *rndr, geometry_pool *geom_pool, u32 stream_gp, mem_arena *scratch)
+u32 push_upsert_geometries(renderer *rndr, geometry_pool *geom_pool, u32 stream_gp, mem_arena *scratch)
 {
-    auto upload_func = [rndr, stream_gp, scratch](geometry *geom) -> bool { return register_geometry(rndr, geom, stream_gp, scratch); };
+    auto upload_func = [rndr, stream_gp, scratch](geometry *geom) -> bool { return push_upsert_geometry(rndr, geom, stream_gp, scratch); };
     return run_func_on_each_asset(geom_pool, upload_func);
 }
 
-u32 register_geometries(renderer *rndr, geometry *const geoms[], u32 count, u32 stream_gp, mem_arena *scratch)
+u32 push_upsert_geometries(renderer *rndr, geometry *const geoms[], u32 count, u32 stream_gp, mem_arena *scratch)
 {
     u32 cnt{0};
     for (u32 i = 0; i < count; ++i) {
-        if (register_geometry(rndr, geoms[i], stream_gp, scratch)) ++cnt;
+        if (push_upsert_geometry(rndr, geoms[i], stream_gp, scratch)) ++cnt;
     }
     return cnt;
 }
 
-bool unregister_geometry(renderer *rndr, geometry *geom)
+bool push_destroy_geometry(renderer *rndr, geometry *geom)
 {
     auto success = destroy_rgeom(rndr, geom->rhndl);
     if (success) geom->rhndl = {};
     return success;
 }
 
-u32 unregister_geometries(renderer *rndr, asset_pool<geometry> *geom_pool)
+u32 push_destroy_geometries(renderer *rndr, asset_pool<geometry> *geom_pool)
 {
-    auto destroy_func = [rndr](geometry *geom) -> bool { return unregister_geometry(rndr, geom); };
+    auto destroy_func = [rndr](geometry *geom) -> bool { return push_destroy_geometry(rndr, geom); };
     return run_func_on_each_asset(geom_pool, destroy_func);
 }
 
-u32 unregister_geometries(renderer *rndr, geometry *const geoms[], u32 count)
+u32 push_destroy_geometries(renderer *rndr, geometry *const geoms[], u32 count)
 {
     u32 cnt{};
     for (u32 i = 0; i < count; ++i) {
-        if (unregister_geometry(rndr, geoms[i])) ++cnt;
+        if (push_destroy_geometry(rndr, geoms[i])) ++cnt;
     }
     return cnt;
 }
@@ -438,7 +438,7 @@ intern void set_technique_pass_desc(rtechnique_pass_desc *dst, const technique_p
     }
 }
 
-bool register_texture(renderer *rndr, texture *tex, mem_arena *scratch)
+bool push_upsert_texture(renderer *rndr, texture *tex, mem_arena *scratch)
 {
     rtexture_desc ctinfo{};
     ctinfo.name = ls(tex->name);
@@ -448,48 +448,48 @@ bool register_texture(renderer *rndr, texture *tex, mem_arena *scratch)
     ctinfo.meta.mip_levels = tex->mip_levels;
     ctinfo.data = tex->pixels;
     ctinfo.data_size = get_texture_memsize(tex);
-    tex->rhndl = create_rtexture(rndr, ctinfo);
+    tex->rhndl = upsert_rtexture(rndr, ctinfo);
     return get_and_log_upload_asset_result(tex);
 }
 
-u32 register_textures(renderer *rndr, texture_pool *tex_pool, mem_arena *scratch)
+u32 push_upsert_textures(renderer *rndr, texture_pool *tex_pool, mem_arena *scratch)
 {
-    auto upload_func = [rndr, scratch](texture *tex) -> bool { return register_texture(rndr, tex, scratch); };
+    auto upload_func = [rndr, scratch](texture *tex) -> bool { return push_upsert_texture(rndr, tex, scratch); };
     return run_func_on_each_asset(tex_pool, upload_func);
 }
 
-u32 register_textures(renderer *rndr, texture *const textures[], u32 count, mem_arena *scratch)
+u32 push_upsert_textures(renderer *rndr, texture *const textures[], u32 count, mem_arena *scratch)
 {
     u32 cnt{0};
     for (u32 i = 0; i < count; ++i) {
-        if (register_texture(rndr, textures[i], scratch)) ++cnt;
+        if (push_upsert_texture(rndr, textures[i], scratch)) ++cnt;
     }
     return cnt;
 }
 
-bool unregister_texture(renderer *rndr, texture *tex)
+bool push_destroy_texture(renderer *rndr, texture *tex)
 {
     auto success = destroy_rtexture(rndr, tex->rhndl);
     if (success) tex->rhndl = {};
     return success;
 }
 
-u32 unregister_textures(renderer *rndr, texture_pool *tex_pool)
+u32 push_destroy_textures(renderer *rndr, texture_pool *tex_pool)
 {
-    auto destroy_func = [rndr](texture *tex) -> bool { return unregister_texture(rndr, tex); };
+    auto destroy_func = [rndr](texture *tex) -> bool { return push_destroy_texture(rndr, tex); };
     return run_func_on_each_asset(tex_pool, destroy_func);
 }
 
-u32 unregister_textures(renderer *rndr, texture *const textures[], u32 count)
+u32 push_destroy_textures(renderer *rndr, texture *const textures[], u32 count)
 {
     u32 cnt{0};
     for (u32 i = 0; i < count; ++i) {
-        if (unregister_texture(rndr, textures[i])) ++cnt;
+        if (push_destroy_texture(rndr, textures[i])) ++cnt;
     }
     return cnt;
 }
 
-bool register_technique(renderer *rndr, technique *tech, const shader_pool &sp, mem_arena *scratch)
+bool push_upsert_technique(renderer *rndr, technique *tech, const shader_pool &sp, mem_arena *scratch)
 {
     rtechnique_desc tdesc{};
     tdesc.name = ls(tech->name);
@@ -502,44 +502,44 @@ bool register_technique(renderer *rndr, technique *tech, const shader_pool &sp, 
     }
     tdesc.passes = tmp_passes;
 
-    tech->rhndl = create_rtechnique(rndr, tdesc);
+    tech->rhndl = upsert_rtechnique(rndr, tdesc);
     mem_free(tmp_passes, scratch);
     return get_and_log_upload_asset_result(tech);
 }
 
-u32 register_techniques(renderer *rndr, technique_pool *tech_pool, const shader_pool &sp, mem_arena *scratch)
+u32 push_upsert_techniques(renderer *rndr, technique_pool *tech_pool, const shader_pool &sp, mem_arena *scratch)
 {
-    auto upload_func = [rndr, sp, scratch](technique *tech) -> bool { return register_technique(rndr, tech, sp, scratch); };
+    auto upload_func = [rndr, sp, scratch](technique *tech) -> bool { return push_upsert_technique(rndr, tech, sp, scratch); };
     return run_func_on_each_asset(tech_pool, upload_func);
 }
 
-u32 register_techniques(renderer *rndr, technique *const techs[], u32 count, const shader_pool &sp, mem_arena *scratch)
+u32 push_upsert_techniques(renderer *rndr, technique *const techs[], u32 count, const shader_pool &sp, mem_arena *scratch)
 {
     u32 cnt{0};
     for (u32 i = 0; i < count; ++i) {
-        if (register_technique(rndr, techs[i], sp, scratch)) ++cnt;
+        if (push_upsert_technique(rndr, techs[i], sp, scratch)) ++cnt;
     }
     return cnt;
 }
 
-bool unregister_technique(renderer *rndr, technique *tech)
+bool push_destroy_technique(renderer *rndr, technique *tech)
 {
     auto success = destroy_rtechnique(rndr, tech->rhndl);
     if (success) tech->rhndl = {};
     return success;
 }
 
-u32 unregister_techniques(renderer *rndr, technique_pool *tech_pool)
+u32 push_destroy_techniques(renderer *rndr, technique_pool *tech_pool)
 {
-    auto destroy_func = [rndr](technique *tech) -> bool { return unregister_technique(rndr, tech); };
+    auto destroy_func = [rndr](technique *tech) -> bool { return push_destroy_technique(rndr, tech); };
     return run_func_on_each_asset(tech_pool, destroy_func);
 }
 
-u32 unregister_techniques(renderer *rndr, technique *const techs[], u32 count)
+u32 push_destroy_techniques(renderer *rndr, technique *const techs[], u32 count)
 {
     u32 cnt{0};
     for (u32 i = 0; i < count; ++i) {
-        if (unregister_technique(rndr, techs[i])) ++cnt;
+        if (push_destroy_technique(rndr, techs[i])) ++cnt;
     }
     return cnt;
 }
@@ -551,7 +551,7 @@ void capture_material_ssbo_user_data(void *user_data, const void *vmat)
     ud->col = mat->col;
 }
 
-bool register_material(renderer *rndr, material *mat, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch)
+bool push_upsert_material(renderer *rndr, material *mat, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch)
 {
     rmaterial_desc mdesc{};
     mdesc.name = ls(mat->name);
@@ -592,44 +592,44 @@ bool register_material(renderer *rndr, material *mat, const texture_pool &txpool
     return get_and_log_upload_asset_result(mat, !is_valid(mdesc.hndl));
 }
 
-u32 register_materials(renderer *rndr, material_pool *mat_pool, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch)
+u32 push_upsert_materials(renderer *rndr, material_pool *mat_pool, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch)
 {
-    auto upload_func = [rndr, txpool, tpool, scratch](material *mat) -> bool { return register_material(rndr, mat, txpool, tpool, scratch); };
+    auto upload_func = [rndr, txpool, tpool, scratch](material *mat) -> bool { return push_upsert_material(rndr, mat, txpool, tpool, scratch); };
     return run_func_on_each_asset(mat_pool, upload_func);
 }
 
-u32 register_materials(renderer *rndr, material *const mats[], u32 count, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch)
+u32 push_upsert_materials(renderer *rndr, material *const mats[], u32 count, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch)
 {
     u32 cnt{0};
     for (u32 i = 0; i < count; ++i) {
-        if (register_material(rndr, mats[i], txpool, tpool, scratch)) ++cnt;
+        if (push_upsert_material(rndr, mats[i], txpool, tpool, scratch)) ++cnt;
     }
     return cnt;
 }
 
-bool unregister_material(renderer *rndr, material *mat)
+bool push_destroy_material(renderer *rndr, material *mat)
 {
     auto success = destroy_rmaterial(rndr, mat->rhndl);
     if (success) mat->rhndl = {};
     return success;
 }
 
-u32 unregister_materials(renderer *rndr, material_pool *mat_pool)
+u32 push_destroy_materials(renderer *rndr, material_pool *mat_pool)
 {
-    auto destroy_func = [rndr](material *mat) -> bool { return unregister_material(rndr, mat); };
+    auto destroy_func = [rndr](material *mat) -> bool { return push_destroy_material(rndr, mat); };
     return run_func_on_each_asset(mat_pool, destroy_func);
 }
 
-u32 unregister_materials(renderer *rndr, material *const mats[], u32 count)
+u32 push_destroy_materials(renderer *rndr, material *const mats[], u32 count)
 {
     u32 cnt{0};
     for (u32 i = 0; i < count; ++i) {
-        if (unregister_material(rndr, mats[i])) ++cnt;
+        if (push_destroy_material(rndr, mats[i])) ++cnt;
     }
     return cnt;
 }
 
-bool register_shader(renderer *rndr, shader *shdr, mem_arena *scratch)
+bool push_upsert_shader(renderer *rndr, shader *shdr, mem_arena *scratch)
 {
     rshader_desc rd{};
     rd.name = ls(shdr->name);
@@ -647,93 +647,93 @@ bool register_shader(renderer *rndr, shader *shdr, mem_arena *scratch)
     rd.stage_cnt = stages.size;
     rd.stages = stages.data;
 
-    shdr->rhndl = create_rshader(rndr, rd);
+    shdr->rhndl = upsert_rshader(rndr, rd);
     arr_terminate(&stages);
     return get_and_log_upload_asset_result(shdr);
 }
 
-u32 register_shaders(renderer *rndr, shader_pool *shdr_pool, mem_arena *scratch)
+u32 push_upsert_shaders(renderer *rndr, shader_pool *shdr_pool, mem_arena *scratch)
 {
-    auto upload_func = [rndr, scratch](shader *shdr) -> bool { return register_shader(rndr, shdr, scratch); };
+    auto upload_func = [rndr, scratch](shader *shdr) -> bool { return push_upsert_shader(rndr, shdr, scratch); };
     return run_func_on_each_asset(shdr_pool, upload_func);
 }
 
-u32 register_shaders(renderer *rndr, shader *const shdrs[], u32 count, mem_arena *scratch)
+u32 push_upsert_shaders(renderer *rndr, shader *const shdrs[], u32 count, mem_arena *scratch)
 {
     u32 cnt{0};
     for (u32 i = 0; i < count; ++i) {
-        if (register_shader(rndr, shdrs[i], scratch)) ++cnt;
+        if (push_upsert_shader(rndr, shdrs[i], scratch)) ++cnt;
     }
     return cnt;
 }
 
-bool unregister_shader(renderer *rndr, shader *shdr)
+bool push_destroy_shader(renderer *rndr, shader *shdr)
 {
     auto success = destroy_rshader(rndr, shdr->rhndl);
     if (success) shdr->rhndl = {};
     return success;
 }
 
-u32 unregister_shaders(renderer *rndr, shader_pool *shdr_pool)
+u32 push_destroy_shaders(renderer *rndr, shader_pool *shdr_pool)
 {
-    auto destroy_func = [rndr](shader *shdr) -> bool { return unregister_shader(rndr, shdr); };
+    auto destroy_func = [rndr](shader *shdr) -> bool { return push_destroy_shader(rndr, shdr); };
     return run_func_on_each_asset(shdr_pool, destroy_func);
 }
 
-u32 unregister_shaders(renderer *rndr, shader *const shdrs[], u32 count)
+u32 push_destroy_shaders(renderer *rndr, shader *const shdrs[], u32 count)
 {
     u32 cnt{0};
     for (u32 i = 0; i < count; ++i) {
-        if (unregister_shader(rndr, shdrs[i])) ++cnt;
+        if (push_destroy_shader(rndr, shdrs[i])) ++cnt;
     }
     return cnt;
 }
 
-bool register_drawable(renderer *rndr, static_mesh *sm)
+bool push_upsert_drawable(renderer *rndr, static_mesh *sm)
 {
     sm->rhndl = create_rdrawable(rndr);
     return get_and_log_upload_comp_result(sm);
 }
 
-u32 register_drawables(renderer *rndr, static_mesh_tbl *sm_tbl)
+u32 push_upsert_drawables(renderer *rndr, static_mesh_tbl *sm_tbl)
 {
-    auto upload_func = [rndr](static_mesh *sm) -> bool { return register_drawable(rndr, sm); };
+    auto upload_func = [rndr](static_mesh *sm) -> bool { return push_upsert_drawable(rndr, sm); };
     return run_func_on_each_comp(sm_tbl, upload_func);
 }
 
-u32 register_drawables(renderer *rndr, static_mesh *const sms[], u32 count)
+u32 push_upsert_drawables(renderer *rndr, static_mesh *const sms[], u32 count)
 {
     u32 cnt{0};
     for (u32 i = 0; i < count; ++i) {
-        if (register_drawable(rndr, sms[i])) ++cnt;
+        if (push_upsert_drawable(rndr, sms[i])) ++cnt;
     }
     return cnt;
 }
 
-bool unregister_drawable(renderer *rndr, static_mesh *sm)
+bool push_destroy_drawable(renderer *rndr, static_mesh *sm)
 {
     auto success = destroy_rdrawable(rndr, sm->rhndl);
     if (success) sm->rhndl = {};
     return success;
 }
 
-u32 unregister_drawables(renderer *rndr, static_mesh_tbl *sm_tbl)
+u32 push_destroy_drawables(renderer *rndr, static_mesh_tbl *sm_tbl)
 {
-    auto destroy_func = [rndr](static_mesh *sm) -> bool { return unregister_drawable(rndr, sm); };
+    auto destroy_func = [rndr](static_mesh *sm) -> bool { return push_destroy_drawable(rndr, sm); };
     return run_func_on_each_comp(sm_tbl, destroy_func);
 }
 
-u32 unregister_drawables(renderer *rndr, static_mesh *const sms[], u32 count)
+u32 push_destroy_drawables(renderer *rndr, static_mesh *const sms[], u32 count)
 {
     u32 cnt{0};
     for (u32 i = 0; i < count; ++i) {
-        if (unregister_drawable(rndr, sms[i])) ++cnt;
+        if (push_destroy_drawable(rndr, sms[i])) ++cnt;
     }
     return cnt;
 }
 
 template<typename AssetType, typename Lambda>
-void prepare_assets_helper(renderer *rndr, asset_pool<AssetType> *assets, const Lambda &register_func)
+void prepare_assets_helper(renderer *rndr, asset_pool<AssetType> *assets, const Lambda &push_func)
 {
     for (u32 di = 0; di < assets->render_dirty.size; ++di) {
         u64 word = assets->render_dirty[di];
@@ -742,7 +742,7 @@ void prepare_assets_helper(renderer *rndr, asset_pool<AssetType> *assets, const 
             u64 flag = make_flag(bit);
             idx_t slot_i = (di << BITSET_SHIFT<u64>)+bit;
             AssetType *asset = &assets->assets.slots[slot_i].item;
-            register_func(asset);
+            push_func(asset);
             unset_flags(word, flag);
         }
         assets->render_dirty[di] = word;
@@ -751,34 +751,34 @@ void prepare_assets_helper(renderer *rndr, asset_pool<AssetType> *assets, const 
 
 void prepare_geometries(renderer *rndr, geometry_pool *geoms, u32 stream_gp, mem_arena *scratch)
 {
-    auto reg_func = [rndr, stream_gp, scratch](geometry *geom) { register_geometry(rndr, geom, stream_gp, scratch); };
-    prepare_assets_helper(rndr, geoms, reg_func);
+    auto push_func = [rndr, stream_gp, scratch](geometry *geom) { push_upsert_geometry(rndr, geom, stream_gp, scratch); };
+    prepare_assets_helper(rndr, geoms, push_func);
 }
 
 void prepare_textures(renderer *rndr, texture_pool *tex_pool, mem_arena *scratch)
 {
-    auto reg_func = [rndr, scratch](texture *tex) { register_texture(rndr, tex, scratch); };
-    prepare_assets_helper(rndr, tex_pool, reg_func);
+    auto push_func = [rndr, scratch](texture *tex) { push_upsert_texture(rndr, tex, scratch); };
+    prepare_assets_helper(rndr, tex_pool, push_func);
 }
 
 void prepare_techniques(renderer *rndr, technique_pool *techs, const shader_pool &sp, mem_arena *scratch)
 {
-    auto reg_func = [rndr, sp = &sp, scratch](technique *tech) { register_technique(rndr, tech, *sp, scratch); };
-    prepare_assets_helper(rndr, techs, reg_func);
+    auto push_func = [rndr, sp = &sp, scratch](technique *tech) { push_upsert_technique(rndr, tech, *sp, scratch); };
+    prepare_assets_helper(rndr, techs, push_func);
 }
 
 void prepare_materials(renderer *rndr, material_pool *mats, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch)
 {
-    auto reg_func = [rndr, txpool = &txpool, tpool = &tpool, scratch](material *mat) {
-        register_material(rndr, mat, *txpool, *tpool, scratch);
+    auto push_func = [rndr, txpool = &txpool, tpool = &tpool, scratch](material *mat) {
+        push_upsert_material(rndr, mat, *txpool, *tpool, scratch);
     };
-    prepare_assets_helper(rndr, mats, reg_func);
+    prepare_assets_helper(rndr, mats, push_func);
 }
 
 void prepare_shaders(renderer *rndr, shader_pool *shdrs, mem_arena *scratch)
 {
-    auto reg_func = [rndr, scratch](shader *shdr) { register_shader(rndr, shdr, scratch); };
-    prepare_assets_helper(rndr, shdrs, reg_func);
+    auto push_func = [rndr, scratch](shader *shdr) { push_upsert_shader(rndr, shdr, scratch); };
+    prepare_assets_helper(rndr, shdrs, push_func);
 }
 
 void prepare_transforms(renderer *rndr, transform_tbl *tbl, u32 confirmed_step)

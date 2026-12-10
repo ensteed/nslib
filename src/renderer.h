@@ -1021,12 +1021,12 @@ void *capture_ssbo_user_data(void *dst_block, sizet dst_block_sz, const ssbo_met
 }
 
 // These should be called from the sim thread, they create an event that is consumed on the render thread
-rtechnique_handle create_rtechnique(renderer *rndr, const rtechnique_desc &tdesc);
-rtexture_handle create_rtexture(renderer *rndr, const rtexture_desc &ctinfo);
-rgeom_handle create_rgeometry(renderer *rndr, const rgeom_desc &ci);
-rshader_handle create_rshader(renderer *rndr, const rshader_desc &sdr_info);
-rtexture_target_handle create_rtexture_target(renderer *rndr, const rtexture_target_desc &ci);
-rbuffer_target_handle create_rbuffer_target(renderer *rndr, const rbuffer_target_desc &ci);
+rtechnique_handle upsert_rtechnique(renderer *rndr, const rtechnique_desc &tdesc);
+rtexture_handle upsert_rtexture(renderer *rndr, const rtexture_desc &ctinfo);
+rgeom_handle upsert_rgeometry(renderer *rndr, const rgeom_desc &ci);
+rshader_handle upsert_rshader(renderer *rndr, const rshader_desc &sdr_info);
+rtexture_target_handle upsert_rtexture_target(renderer *rndr, const rtexture_target_desc &ci);
+rbuffer_target_handle upsert_rbuffer_target(renderer *rndr, const rbuffer_target_desc &ci);
 rmaterial_handle upsert_rmaterial(renderer *rndr, const rmaterial_desc &md);
 // These just give out the handle - the slot is placed and data set in the snapshot
 rdrawable_handle create_rdrawable(renderer *rndr);

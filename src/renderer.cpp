@@ -1797,7 +1797,7 @@ void record_pending_uploads(renderer *rndr, VkCommandBuffer cmd_buf, idx_t fif)
     }
 }
 
-rtechnique_handle create_rtechnique(renderer *rndr, const rtechnique_desc &tdesc)
+rtechnique_handle upsert_rtechnique(renderer *rndr, const rtechnique_desc &tdesc)
 {
     if (tdesc.pass_count == 0) {
         return {};
@@ -1822,7 +1822,7 @@ rtechnique_handle create_rtechnique(renderer *rndr, const rtechnique_desc &tdesc
     return hndl;
 }
 
-rtexture_handle create_rtexture(renderer *rndr, const rtexture_desc &tdesc)
+rtexture_handle upsert_rtexture(renderer *rndr, const rtexture_desc &tdesc)
 {
     asrt(rndr);
     asrt(tdesc.data);
@@ -1857,7 +1857,7 @@ rtexture_handle create_rtexture(renderer *rndr, const rtexture_desc &tdesc)
     return ev.hndl;
 }
 
-rgeom_handle create_rgeometry(renderer *rndr, const rgeom_desc &ci)
+rgeom_handle upsert_rgeometry(renderer *rndr, const rgeom_desc &ci)
 {
     // Make sure we have valid data
     asrt(ci.vert_count > 0);
@@ -1932,7 +1932,7 @@ rgeom_handle create_rgeometry(renderer *rndr, const rgeom_desc &ci)
     return ev.hndl;
 }
 
-rshader_handle create_rshader(renderer *rndr, const rshader_desc &sdr_info)
+rshader_handle upsert_rshader(renderer *rndr, const rshader_desc &sdr_info)
 {
     if (sdr_info.stage_cnt == 0) return {};
     asrt(sdr_info.name);
@@ -2022,7 +2022,7 @@ rformat get_swapchain_format(renderer *rnd)
     return get_rformat(rnd->vk.inst.device.swapchain.format);
 }
 
-rtexture_target_handle create_rtexture_target(renderer *rndr, const rtexture_target_desc &ci)
+rtexture_target_handle upsert_rtexture_target(renderer *rndr, const rtexture_target_desc &ci)
 {
     auto hndl = reserve_slot(&rndr->pitems.rtargets.textures);
     if (!is_valid(hndl)) {
@@ -2059,7 +2059,7 @@ rtexture_target *get_rtexture_target(renderer *rndr, rtexture_target_handle hndl
     return get_slot_item(&rndr->pitems.rtargets.textures, hndl);
 }
 
-rbuffer_target_handle create_rbuffer_target(renderer *rndr, const rbuffer_target_desc &ci)
+rbuffer_target_handle upsert_rbuffer_target(renderer *rndr, const rbuffer_target_desc &ci)
 {
     auto hndl = reserve_slot(&rndr->pitems.rtargets.buffers);
     if (!is_valid(hndl)) {

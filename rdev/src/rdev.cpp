@@ -457,14 +457,14 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     init_imgui(&app->rndr, rbp.item->passes[pass_id], p.win_hndl);
 #endif
 
-    register_geometries(&app->rndr, geom_pool, geom_stream_gp, &ctxt->arenas.stack);
-    register_textures(&app->rndr, tex_pool, &ctxt->arenas.stack);
-    register_shaders(&app->rndr, shdr_pool, &ctxt->arenas.stack);
-    register_techniques(&app->rndr, tech_pool, *shdr_pool, &ctxt->arenas.stack);
+    push_upsert_geometries(&app->rndr, geom_pool, geom_stream_gp, &ctxt->arenas.stack);
+    push_upsert_textures(&app->rndr, tex_pool, &ctxt->arenas.stack);
+    push_upsert_shaders(&app->rndr, shdr_pool, &ctxt->arenas.stack);
+    push_upsert_techniques(&app->rndr, tech_pool, *shdr_pool, &ctxt->arenas.stack);
 
     // Create render targets
-    // create_rtexture_target(&app->rndr, TEXTURE_TARGET_COLOR(MAIN_PASS_COLOR_NAME));
-    create_rtexture_target(&app->rndr, TEXTURE_TARGET_DEPTH(MAIN_PASS_DEPTH_NAME));
+    // upsert_rtexture_target(&app->rndr, TEXTURE_TARGET_COLOR(MAIN_PASS_COLOR_NAME));
+    upsert_rtexture_target(&app->rndr, TEXTURE_TARGET_DEPTH(MAIN_PASS_DEPTH_NAME));
 
     // Create our sim region aka scene
     init_sim_region(&app->rgn, current_thread_free_list());
