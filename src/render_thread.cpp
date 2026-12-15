@@ -114,7 +114,7 @@ intern void apply_snapshot(T *ss, Lambda apply_func)
     u32 cur = ss->pub_idx.load(std::memory_order_relaxed);
     // Peek to see if the snapshot is fresh - if so get it and exchange in the read idx without the fresh bit set
     if (test_flags(cur, FRESH_BIT)) {
-        ss->read_idx = ss->pub_idx.exchange(ss->read_idx & ~FRESH_BIT, std::memory_order_acquire);
+        ss->read_idx = ss->pub_idx.exchange(ss->read_idx & ~FRESH_BIT, std::memory_order_acq_rel);
         apply_func();
     }
 }
@@ -203,7 +203,7 @@ void terminate_render_thread(render_thread *rt)
 
 void update_confirmed_sim_step(render_thread *rt)
 {
-    u32 cur = rt->sim_ss.pub_idx.load(std::memory_order_relaxed);
+    u32 cur = rt->sim_ss.pub_idx.load(std::memory_order_acquire);
     // If fresh bit isn't set, we KNOW the published step was read by render thread
     if (!test_flags(cur, FRESH_BIT)) {
         rt->confirmed_step = rt->published_step;
@@ -218,7 +218,7 @@ bool submit_platform_frame(render_thread *rt)
     rfp->imgui_data = clone_imgui_draw_data(ImGui::GetDrawData());
 #endif
     // Handoff the snapshot to the render thread
-    auto prev = rt->pf_ss.pub_idx.exchange(rt->pf_ss.write_idx | FRESH_BIT, std::memory_order_release);
+    auto prev = rt->pf_ss.pub_idx.exchange(rt->pf_ss.write_idx | FRESH_BIT, std::memory_order_acq_rel);
     rt->pf_ss.write_idx = prev & ~FRESH_BIT;
 
     auto next_rfp = get_platform_write_slot(rt);
@@ -244,7 +244,7 @@ void submit_sim_step(render_thread *rt)
     auto rfp = get_sim_write_slot(rt);
 
     // Handoff the snapshot to the render thread
-    auto prev = rt->sim_ss.pub_idx.exchange(rt->sim_ss.write_idx | FRESH_BIT, std::memory_order_release);
+    auto prev = rt->sim_ss.pub_idx.exchange(rt->sim_ss.write_idx | FRESH_BIT, std::memory_order_acq_rel);
 
     // If fresh bit isn't set, we KNOW the published step was read by render thread
     if (!test_flags(prev, FRESH_BIT)) {

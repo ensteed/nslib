@@ -639,6 +639,7 @@ void prepare_assets(renderer *rndr, asset_cache *ac, u32 geom_stream_gp, mem_are
 void prepare_components(renderer *rndr, comp_db *cdb, u32 confirmed_step)
 {
     prepare_transforms(rndr, get_transform_tbl(cdb), confirmed_step);
+    prepare_static_meshes(rndr, get_static_mesh_tbl(cdb), confirmed_step);
 }
 
 void prepare_for_snapshot(const snapshot_prep_params &p)

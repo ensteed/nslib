@@ -15,6 +15,7 @@ void init_asset(texture *tex)
 void release_ram_data(texture *tex)
 {
     mem_free(tex->pixels, tex->fl);
+    tex->pixels = nullptr;
 }
 
 void terminate_asset(texture *tex)

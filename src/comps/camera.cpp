@@ -11,6 +11,7 @@ void update_projection_mats(camera_tbl *tbl)
         while (word) {
             u32 bit = ctz(word);
             idx_t comp_i = (i << BITSET_SHIFT<u64>)+bit; // mult i by 64
+            asrt(comp_i < tbl->entries.size);
             auto cam = &tbl->entries[comp_i];
             u64 flag = make_flag(bit);
 

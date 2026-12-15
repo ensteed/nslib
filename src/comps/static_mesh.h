@@ -40,6 +40,7 @@ void comp_removed(static_mesh_tbl *tbl, static_mesh_system *sys, idx_t comp_i);
 
 void init_comp_system(const static_mesh_tbl *tbl, static_mesh_system *sys, const null_type &);
 void terminate_comp_system(const static_mesh_tbl *tbl, static_mesh_system *sys);
+void update_static_meshes(static_mesh_tbl *tbl);
 
 void init_comp(static_mesh *sm, mem_arena *arena);
 void terminate_comp(static_mesh *sm);

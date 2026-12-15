@@ -1,4 +1,5 @@
 #include "static_mesh.h"
+#include "../platform.h"
 
 namespace nslib
 {
@@ -13,6 +14,24 @@ void terminate_comp_system(const static_mesh_tbl *tbl, static_mesh_system *sys)
 {
     arr_terminate(&sys->render_dirty);
     arr_terminate(&sys->pending_removes);
+}
+
+void update_static_meshes(static_mesh_tbl *tbl)
+{
+    for (u32 i = 0; i < tbl->st.dirty.size; ++i) {
+        auto word = tbl->st.dirty[i];
+        while (word) {
+            u32 bit = ctz(word);
+            idx_t comp_i = (i << BITSET_SHIFT<u64>)+bit; // mult i by 64
+            u64 flag = make_flag(bit);
+            asrt(comp_i < tbl->entries.size);
+
+            // TODO: We need to make this keep meshes with unresolved refs dirty maybe
+            // Mark render update
+            unset_flags(word, flag);
+        }
+        tbl->st.dirty[i] = word;
+    }
 }
 
 void init_comp(static_mesh *sm, mem_arena *arena)

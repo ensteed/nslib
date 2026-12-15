@@ -538,6 +538,9 @@ intern void build_imgui_displays()
 intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
 {
     auto tf_tbl = get_transform_tbl(&app->rgn.cdb);
+    auto cam_tbl = get_camera_tbl(&app->rgn.cdb);
+    auto sm_tbl = get_static_mesh_tbl(&app->rgn.cdb);
+    
     auto mats = get_material_pool(&app->cg);
     begin_platform_frame(ctxt);
 
@@ -564,7 +567,11 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
     while (app->accum_ns >= FIXED_STEP_NS) {
         map_input_frame(&app->stack, &ctxt->feventq);
         simulate(ctxt, app, FIXED_DT);
+        
         update_world_transforms(tf_tbl);
+        update_projection_mats(cam_tbl);
+        update_static_meshes(sm_tbl);
+        
         process_default_asset_updates(&app->cg);
 
         app->accum_ns -= FIXED_STEP_NS;

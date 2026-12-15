@@ -577,6 +577,7 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     sizet mat_buf_fif_sz = set_ssbo_meta_from_config(&rndr->desc_info.material_ssbo, ac.materials, dip.material);
     b_cfg.buffer_size = mat_buf_fif_sz * MAX_FRAMES_IN_FLIGHT;
     b_cfg.vma_alloc_name = "material_ssbo";
+    b_cfg.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     result = vkr_init_buffer(&rndr->desc_info.material_ssbo.d.buffer, b_cfg);
     if (result != err_code::VKR_NO_ERROR) {
         terminate_global_descriptor_info(rndr);
@@ -1830,6 +1831,29 @@ void push_geometry_attribute(vert_stream_desc *stream, const vert_attrib_desc &a
     stream->attribs[ind] = att_desc;
 }
 
+void terminate_pending_uploads(renderer *rndr) {
+    for (u32 ti = 0; ti < RUPLOAD_OP_TYPE_COUNT; ++ti) {
+        auto cur_list = &rndr->pending_uploads[ti];
+        for (sizet i = 0; i < cur_list->size; ++i) {
+            auto cur_op = &(*cur_list)[i];
+            asrt(cur_op->type == ti);
+            switch (cur_op->type) {
+            case (RUPLOAD_OP_TEXTURE):
+                vkr_terminate_buffer(&cur_op->texture.staging_buf, &rndr->vk);
+                cur_op->texture = {};
+                break;
+            case (RUPLOAD_OP_GEOMETRY):
+                cur_op->geom = {};
+                break;
+            default:
+                elog("Failure - invalid type %d", (s32)cur_op->type);
+            }
+        }
+        // Don't need to call any dtors
+        cur_list->size = 0;
+    }
+}
+
 void record_pending_uploads(renderer *rndr, VkCommandBuffer cmd_buf, idx_t fif)
 {
     // Recorded in enum order - each list holds only its own type so this loop order is the type recording order
@@ -2431,6 +2455,10 @@ bool init_renderer(renderer *rndr, const renderer_cfg &p)
     return true;
 }
 
+intern void terminate_rproxy_event_qs(renderer *rndr) {
+    
+}
+
 void terminate_renderer(renderer *rndr)
 {
     ilog("Terminating");
@@ -2441,6 +2469,11 @@ void terminate_renderer(renderer *rndr)
 
     // Device needs to be idle before finishing with everything
     vkr_device_wait_idle(&rndr->vk.inst.device);
+
+    // Basically just remove all staging buffers
+    terminate_pending_uploads(rndr);
+
+    terminate_rproxy_event_qs(rndr);
 
     // Anything still waiting on a fence is safe to free now that the device is idle - must come before the geometry
     // stream groups are terminated as virtual allocs have to be freed before their blocks are destroyed

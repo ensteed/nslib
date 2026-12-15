@@ -173,6 +173,7 @@ idx_t add_comp(comp_table<T, SysData> *ctbl, ent_id entity, const T *copy = null
     
     arr_resize(&ctbl->st.dirty, bitset_entry_count(ctbl->entries.size));
     comp_added(ctbl, &ctbl->sys, cid);
+    mark_comp_dirty(ctbl, cid);
     return cid;
 }
 
