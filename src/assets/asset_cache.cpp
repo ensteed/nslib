@@ -26,11 +26,12 @@ void init_asset_cache(asset_cache *cache, sizet overall_mem_budget, const mem_ar
 
 void process_default_asset_updates(asset_cache *cache)
 {
-    process_asset_updates(get_geometry_pool(cache));
-    process_asset_updates(get_texture_pool(cache));
-    process_asset_updates(get_material_pool(cache));
-    process_asset_updates(get_technique_pool(cache));
-    process_asset_updates(get_shader_pool(cache));
+    auto tpool = get_technique_pool(cache);
+    process_geometry_updates(get_geometry_pool(cache));
+    process_texture_updates(get_texture_pool(cache));
+    process_material_updates(get_material_pool(cache));
+    process_shader_updates(get_shader_pool(cache), tpool);
+    process_technique_updates(tpool);
 }
 
 #define POOL_SIZE(type) sizeof(type##_pool)

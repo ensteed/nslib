@@ -4,6 +4,7 @@
 #include "render_ext.h"
 #include "../containers/array.h"
 #include "../render_defs.h"
+#include "technique.h"
 
 namespace nslib
 {
@@ -35,6 +36,8 @@ DEFINE_ASSET_POOL_TYPE(shader, renderer_asset_ext<rshader_handle>);
 void init_asset(shader *shdr);
 void terminate_asset(shader *shdr);
 ASSET_DEFAULT_COPY(shader);
+
+void process_shader_updates(shader_pool *apool, technique_pool *tpool);
 
 void release_ram_data(shader *shdr);
 const char *load_shader(shader *shdr, const char *path);

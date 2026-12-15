@@ -86,4 +86,6 @@ void init_asset(material *mat);
 void terminate_asset(material *mat);
 ASSET_DEFAULT_COPY(material);
 
+void process_material_updates(material_pool *pool);
+
 } // namespace nslib

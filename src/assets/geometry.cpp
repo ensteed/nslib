@@ -94,6 +94,11 @@ intern u32 CUBE_INDS_TRI_LIST[] = {
     20, 21, 22, 22, 21, 23, // -Y
 };
 
+void process_geometry_updates(geometry_pool *gpool)
+{
+    process_asset_updates(gpool);
+}
+
 void init_asset(geometry *geom)
 {
     asrt(geom->sm_info.size == 0);

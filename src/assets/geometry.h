@@ -79,6 +79,7 @@ pup_func(geometry)
 }
 
 DEFINE_ASSET_POOL_TYPE(geometry, renderer_asset_ext<rgeom_handle>);
+void process_geometry_updates(geometry_pool *gpool);
 
 void init_asset(geometry *geom);
 void terminate_asset(geometry *geom);

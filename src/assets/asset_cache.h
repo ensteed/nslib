@@ -26,8 +26,6 @@ struct asset_pool
     slot_pool<T> assets{};
     // Sim dirty
     array<u64> dirty{};
-    // Render dirty for those types that use it
-    array<u64> render_dirty{};
     // Per asset type extension data - see the asset ext hooks below
     Ext ext;
 };
@@ -363,7 +361,6 @@ bool destroy_asset(asset_pool<T, Ext> *pool, asset_handle<T> hndl)
     asrt(hmap_remove(&pool->amap, sl->id));
     asrt(release_slot(&pool->assets, hndl));
     bitset_clear_bit(hndl.sid.si, pool->dirty.data);
-    bitset_clear_bit(hndl.sid.si, pool->render_dirty.data);
     return true;
 }
 
@@ -398,8 +395,6 @@ void init_asset_pool(asset_pool<T, Ext> *pool, sizet memory_budget, u32 item_bud
     u32 entry_cnt = bitset_entry_count(item_budget);
     arr_init(&pool->dirty, &pool->fl, entry_cnt);
     arr_resize(&pool->dirty, entry_cnt);
-    arr_init(&pool->render_dirty, &pool->fl, entry_cnt);
-    arr_resize(&pool->render_dirty, entry_cnt);
     init_asset_ext(pool, &pool->ext);
 }
 
@@ -411,7 +406,6 @@ void terminate_asset_pool(asset_pool<T, Ext> *pool)
         destroy_asset(pool, item.hndl);
     }
     terminate_asset_ext(pool, &pool->ext);
-    arr_terminate(&pool->render_dirty);
     arr_terminate(&pool->dirty);
     asrt(hmap_empty(&pool->amap));
     hmap_terminate(&pool->amap);
@@ -449,17 +443,17 @@ void process_asset_updates(asset_pool<T, Ext> *apool)
             u32 bit = ctz(word);
             u64 flag = make_flag(bit);
             // Mark render update
-            set_flags(apool->render_dirty[di], flag);
+            set_flags(apool->ext.render_dirty[di], flag);
             unset_flags(word, flag);
         }
         apool->dirty[di] = word;
     }
 }
 template<typename T, typename Ext>
-void process_asset_updates(asset_cache *cache)
+void process_asset_updates(asset_cache *cache, void*user)
 {
     auto p = get_asset_pool<T, Ext>(cache);
-    process_asset_updates(p);
+    process_asset_updates(p, user);
 }
 
 } // namespace nslib

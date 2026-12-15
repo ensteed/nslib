@@ -4,6 +4,11 @@
 namespace nslib
 {
 
+void process_texture_updates(texture_pool *pool)
+{
+    process_asset_updates(pool);
+}
+
 void init_asset(texture *tex)
 {}
 

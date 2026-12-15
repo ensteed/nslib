@@ -527,8 +527,8 @@ intern void prepare_assets_helper(renderer *rndr,
         arr_swap_remove(&assets->ext.removed, di);
         --di;
     }
-    for (u32 di = 0; di < assets->render_dirty.size; ++di) {
-        u64 word = assets->render_dirty[di];
+    for (u32 di = 0; di < assets->ext.render_dirty.size; ++di) {
+        u64 word = assets->ext.render_dirty[di];
         while (word) {
             u32 bit = ctz(word);
             u64 flag = make_flag(bit);
@@ -537,7 +537,7 @@ intern void prepare_assets_helper(renderer *rndr,
             push_upsert_func(asset);
             unset_flags(word, flag);
         }
-        assets->render_dirty[di] = word;
+        assets->ext.render_dirty[di] = word;
     }
 }
 

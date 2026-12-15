@@ -44,6 +44,7 @@ void init_slot_pool(slot_pool<T> *pool, u32 elements, mem_arena *arena)
     // Size to capacity now so slots.size never changes again. Value init leaves every gen_id at 0.
     arr_resize(&pool->slots, elements);
     init_slot_allocator(&pool->alloc, elements, arena);
+    asrt(pool->alloc.capacity == pool->slots.size);
 }
 
 template<typename T>

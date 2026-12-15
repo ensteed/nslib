@@ -43,9 +43,16 @@ struct technique
 };
 
 DEFINE_ASSET_POOL_TYPE(technique, renderer_asset_ext<rtechnique_handle>);
+void process_technique_updates(technique_pool *pool);
 
 void init_asset(technique *tech);
 void terminate_asset(technique *tech);
 ASSET_DEFAULT_COPY(technique);
+
+// Return pass index if found, otherwise invalid idx
+idx_t find_shader_pass(const technique &tech, const rid &shader);
+
+// Mark all techniques dirty that have a pass which references shader. Return the number of techniques marked dirty.
+u32 mark_techniques_dirty(technique_pool *pool, const rid &shader);
 
 } // namespace nslib

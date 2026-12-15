@@ -33,13 +33,15 @@ struct texture
 
 DEFINE_ASSET_POOL_TYPE(texture, renderer_asset_ext<rtexture_handle>);
 
+void process_texture_updates(texture_pool *pool);
+
 void init_asset(texture *tex);
 void terminate_asset(texture *tex);
 void copy_asset(texture *dst, const texture *src);
-
 void release_ram_data(texture *tex);
 sizet get_texture_memsize(const texture *tex);
 u32 get_texture_pixel_count(const texture *tex);
 const char *load_texture(texture *tex, const char *path);
+
 
 } // namespace nslib

@@ -46,6 +46,23 @@ const char *load_shader(shader *shdr, const char *path)
     return nullptr;
 }
 
+void process_shader_updates(shader_pool *apool, technique_pool *tpool)
+{
+    for (u32 di = 0; di < apool->dirty.size; ++di) {
+        u64 word = apool->dirty[di];
+        while (word) {
+            u32 bit = ctz(word);
+            u64 flag = make_flag(bit);
+            idx_t slot_i = (di << BITSET_SHIFT<u64>) + bit;
+            mark_techniques_dirty(tpool, apool->assets.slots[slot_i].item.id);
+            // Mark render update
+            set_flags(apool->ext.render_dirty[di], flag);
+            unset_flags(word, flag);
+        }
+        apool->dirty[di] = word;
+    }
+}
+
 const char *get_shader_stage_str(shader_stage_type stype)
 {
     switch (stype) {
