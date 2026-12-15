@@ -30,10 +30,11 @@ void test_cache_init_terminate()
 {
     ilog("begin");
     asset_cache cache{};
-    init_asset_cache(&cache,
-                     128 * KB_SIZE,
-                     {.free_list = current_thread_free_list(), .frame_linear = current_thread_scratch_flinear(), .stack = current_thread_stack()},
-                     "asset_cache_test");
+    init_asset_cache(
+        &cache,
+        128 * KB_SIZE,
+        {.free_list = current_thread_free_list(), .frame_linear = current_thread_scratch_flinear(), .stack = current_thread_stack()},
+        "asset_cache_test");
     asrt_log(cache.pools.size == 0);
     terminate_asset_cache(&cache);
     ilog("end");
@@ -45,7 +46,7 @@ void test_direct_pool_init_and_terminate()
     mem_arena upstream{};
     init_free_list_arena(&upstream, 128 * KB_SIZE, current_thread_free_list(), "asset_pool_test");
 
-    asset_pool<geometry> pool{};
+    geometry_pool pool{};
     init_asset_pool(
         &pool, 64 * KB_SIZE, 4, {.free_list = &upstream, .frame_linear = current_thread_scratch_flinear(), .stack = current_thread_stack()});
 
@@ -80,27 +81,28 @@ void test_cache_pool_api()
 {
     ilog("begin");
     asset_cache cache{};
-    init_asset_cache(&cache,
-                     256 * KB_SIZE,
-                     {.free_list = current_thread_free_list(), .frame_linear = current_thread_scratch_flinear(), .stack = current_thread_stack()},
-                     "cache_pool_api");
+    init_asset_cache(
+        &cache,
+        256 * KB_SIZE,
+        {.free_list = current_thread_free_list(), .frame_linear = current_thread_scratch_flinear(), .stack = current_thread_stack()},
+        "cache_pool_api");
 
-    auto geom_pool = create_asset_pool<geometry>(&cache, 64 * KB_SIZE, 4);
+    auto geom_pool = create_geometry_pool(&cache, 64 * KB_SIZE, 4);
     asrt_log(geom_pool);
-    asrt_log(get_asset_pool<geometry>(&cache) == geom_pool);
+    asrt_log(get_geometry_pool(&cache) == geom_pool);
 
     auto geom0 = create_asset(geom_pool, "geom_0");
-    auto geom1 = create_asset<geometry>(&cache, "geom_1");
+    auto geom1 = create_geometry(&cache, "geom_1");
     asrt_log(is_valid(geom0));
     asrt_log(is_valid(geom1));
 
     auto geom0_ptr = get_asset(geom_pool, geom0.hndl);
-    auto geom1_ptr = get_asset(&cache, geom1.hndl);
+    auto geom1_ptr = get_geometry(&cache, geom1.hndl);
     asrt_log(geom0_ptr == geom0.item);
     asrt_log(geom1_ptr == geom1.item);
 
     auto geom0_find = find_asset(geom_pool, geom0.item->id);
-    auto geom1_find = find_asset<geometry>(&cache, geom1.item->id);
+    auto geom1_find = find_geometry(&cache, geom1.item->id);
     asrt_log(is_valid(geom0_find));
     asrt_log(is_valid(geom1_find));
     asrt_log(geom0_find.item == geom0.item);
@@ -119,11 +121,11 @@ void test_cache_pool_api()
     asrt_log(reverse_count == 2);
 
     asrt_log(destroy_asset(geom_pool, geom0.hndl));
-    asrt_log(destroy_asset(&cache, geom1.hndl));
+    asrt_log(destroy_geometry(&cache, geom1.hndl));
 
     asrt_log(destroy_asset_pool(&cache, geom_pool));
-    asrt_log(create_asset_pool<geometry>(&cache, 64 * KB_SIZE, 4));
-    asrt_log(destroy_asset_pool<geometry>(&cache));
+    asrt_log(create_geometry_pool(&cache, 64 * KB_SIZE, 4));
+    asrt_log(destroy_geometry_pool(&cache));
     terminate_asset_cache(&cache);
     ilog("end");
 }
@@ -144,15 +146,15 @@ void test_cache_default_types()
         mem_budgets,
         0);
 
-    auto tex_pool = get_asset_pool<texture>(&cache);
+    auto tex_pool = get_texture_pool(&cache);
     asrt_log(tex_pool);
 
-    auto tex = create_asset<texture>(&cache, "texture_a");
+    auto tex = create_texture(&cache, "texture_a");
     asrt_log(is_valid(tex));
     tex.item->dims = uvec2(2, 4);
     tex.item->usage = texture_usage::ALBEDO;
 
-    auto tex_copy = create_asset(tex_pool, *tex.item, "texture_b");
+    auto tex_copy = create_asset(tex_pool, "texture_b", tex.item);
     asrt_log(is_valid(tex_copy));
     asrt_log(tex_copy.item->id != tex.item->id);
     asrt_log(tex_copy.item->dims == tex.item->dims);
@@ -160,7 +162,7 @@ void test_cache_default_types()
     string expected_name(current_thread_free_list(), "texture_b");
     asrt_log(tex_copy.item->name == expected_name);
 
-    asrt_log(destroy_asset(&cache, tex.hndl));
+    asrt_log(destroy_texture(&cache, tex.hndl));
     asrt_log(destroy_asset(tex_pool, tex_copy.hndl));
 
     terminate_asset_cache_default_types(&cache);

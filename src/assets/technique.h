@@ -1,6 +1,7 @@
 #pragma once
 #include "asset_cache.h" // IWYU pragma: export
 #include "asset_macros.h"
+#include "render_ext.h"
 #include "../containers/array.h"
 #include "raster_defs.h"
 #include "../render_defs.h"
@@ -41,9 +42,10 @@ struct technique
     rtechnique_handle rhndl;
 };
 
-DEFINE_ASSET_POOL_TYPE(technique);
+DEFINE_ASSET_POOL_TYPE(technique, renderer_asset_ext<rtechnique_handle>);
 
 void init_asset(technique *tech);
 void terminate_asset(technique *tech);
+ASSET_DEFAULT_COPY(technique);
 
 } // namespace nslib

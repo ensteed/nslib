@@ -68,6 +68,16 @@ intern void *imgui_mem_alloc(sizet sz, void *usr)
     return ret;
 }
 
+intern idx_t get_fif_ind(renderer *rndr)
+{
+    return rndr->finished_frames % MAX_FRAMES_IN_FLIGHT;
+}
+
+intern idx_t get_prev_fif(idx_t fif)
+{
+    return (fif + MAX_FRAMES_IN_FLIGHT - 1) % MAX_FRAMES_IN_FLIGHT;
+}
+
 intern void check_vk_result(VkResult result)
 {
     asrt(result == VK_SUCCESS);
@@ -924,11 +934,6 @@ intern bool window_resize_continue_check(renderer *rndr)
     return true;
 }
 
-intern u8 get_fif_ind(renderer *rndr)
-{
-    return rndr->finished_frames % MAX_FRAMES_IN_FLIGHT;
-}
-
 // Everything on a fif's list is safe to free once that fif's fence has signaled - either it was recorded in to that
 // fif's command buffer, or it was pushed here because that fif held the most recent submission that could have used it
 intern void process_deferred_frees(renderer *rndr, idx_t fif)
@@ -960,11 +965,43 @@ intern void process_deferred_frees(renderer *rndr, idx_t fif)
     frees->size = 0;
 }
 
-intern void process_rgeom_create_event(renderer *rndr, const rproxy_create_rgeom_event &ev)
+intern void release_geometry_render_resources(renderer *rndr, rgeom_info *item, idx_t prev_fif)
 {
+    deferred_free df{.type = DEFERRED_FREE_TYPE_VIRTUAL_ALLOC};
+    df.valloc = {item->vert_block, item->vert_mem};
+    arr_push_back(&rndr->deferred_frees[prev_fif], df);
+    item->vert_block = VK_NULL_HANDLE;
+    item->vert_mem = VK_NULL_HANDLE;
+    item->vert_offset = 0;
+
+    df.valloc = {item->ind_block, item->ind_mem};
+    arr_push_back(&rndr->deferred_frees[prev_fif], df);
+    item->ind_block = VK_NULL_HANDLE;
+    item->ind_mem = VK_NULL_HANDLE;
+    item->ind_offset = 0;
+}
+
+intern void process_destroy_geom_event(renderer *rndr, const rgeom_handle &hndl, idx_t prev_fif)
+{
+    auto item = get_slot_item(&rndr->pitems.geometry, hndl);
+    asrt(item);
+    clear_slot(&rndr->pitems.geometry, hndl);
+    release_geometry_render_resources(rndr, item, prev_fif);
+}
+
+intern void process_rgeom_upsert_event(renderer *rndr, const rproxy_upsert_rgeom_event &ev, idx_t fif)
+{
+    auto geom_item = get_slot_item(&rndr->pitems.geometry, ev.hndl);
+    if (geom_item) {
+        auto prev_fif = get_prev_fif(fif);
+        release_geometry_render_resources(rndr, geom_item, prev_fif);
+    }
+    else {
+        geom_item = place_slot(&rndr->pitems.geometry, ev.hndl);
+    }
+
     auto gp = &rndr->geom_groups[ev.group];
     auto layout = &gp->layouts[ev.layout];
-    auto geom_item = place_slot(&rndr->pitems.geometry, ev.hndl);
 
     // Set the vert/ind blocks
     geom_item->vert_block = layout->vert_block;
@@ -1022,12 +1059,26 @@ intern void process_rgeom_create_event(renderer *rndr, const rproxy_create_rgeom
     arr_push_back(&rndr->pending_uploads[uop.type], uop);
 }
 
-intern void process_rtexture_create_event(renderer *rndr, const rproxy_create_rtexture_event &ev)
+intern void process_destroy_tex_event(renderer *rndr, const rtexture_handle &hndl)
+{
+    auto pool = &rndr->pitems.textures.pools[hndl.pool_idx];
+    auto item = get_slot_item(&pool->tpool, hndl.hndl);
+    asrt(item);
+    clear_slot(&pool->tpool, hndl.hndl);
+}
+
+intern void process_rtexture_upsert_event(renderer *rndr, const rproxy_upsert_rtexture_event &ev, idx_t)
 {
     auto pool = &rndr->pitems.textures.pools[ev.hndl.pool_idx];
-    auto titem = place_slot(&pool->tpool, ev.hndl.hndl);
-    strncpy(titem->name, ev.name, SMALL_STR_LEN - 1);
+    auto titem = get_slot_item(&pool->tpool, ev.hndl.hndl);
+    if (titem) {
+        // Nothing to do - textures are all preallocated in the slot pool
+    }
+    else {
+        titem = place_slot(&pool->tpool, ev.hndl.hndl);
+    }
 
+    strncpy(titem->name, ev.name, SMALL_STR_LEN - 1);
     // Push an event to an internal queue
     rupload_op uop{.type = RUPLOAD_OP_TEXTURE};
     uop.texture.staging_buf = ev.staging_buf;
@@ -1035,11 +1086,40 @@ intern void process_rtexture_create_event(renderer *rndr, const rproxy_create_rt
     arr_push_back(&rndr->pending_uploads[uop.type], uop);
 }
 
-intern void process_rtexture_target_create_event(renderer *rndr, const rproxy_create_rtexture_target_event &ev)
+intern void release_texture_target_render_resources(renderer *rndr, rtexture_target *item)
 {
-    // const rtexture_target_desc *ci = &ev.desc;
+    // Add in our deferred frees
+    for (u32 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+        deferred_free df{};
+        df.type = DEFERRED_FREE_TYPE_IMAGE;
+        df.img = item->frames[i].image;
+        arr_push_back(&rndr->deferred_frees[i], df);
+
+        df.type = DEFERRED_FREE_TYPE_IMAGE_VIEW;
+        df.iv = item->frames[i].view;
+        arr_push_back(&rndr->deferred_frees[i], df);
+    }
+}
+
+intern void process_destroy_tex_target_event(renderer *rndr, const rtexture_target_handle &hndl)
+{
+    auto item = get_slot_item(&rndr->pitems.rtargets.textures, hndl);
+    asrt(item);
+    clear_slot(&rndr->pitems.rtargets.textures, hndl);
+    release_texture_target_render_resources(rndr, item);
+}
+
+intern void process_rtexture_target_upsert_event(renderer *rndr, const rproxy_upsert_rtexture_target_event &ev, idx_t)
+{
+    auto item = get_slot_item(&rndr->pitems.rtargets.textures, ev.hndl);
+    if (item) {
+        release_texture_target_render_resources(rndr, item);
+    }
+    else {
+        item = place_slot(&rndr->pitems.rtargets.textures, ev.hndl);
+    }
+
     auto dev = &rndr->vk.inst.device;
-    rtexture_target *item = place_slot(&rndr->pitems.rtargets.textures, ev.hndl);
 
     strncpy(item->name, ev.name, SMALL_STR_LEN - 1);
     item->flags = ev.flags;
@@ -1087,9 +1167,35 @@ intern void process_rtexture_target_create_event(renderer *rndr, const rproxy_cr
     item->iv_cfg.image = nullptr;
 }
 
-intern void process_rbuffer_target_create_event(renderer *rndr, const rproxy_create_rbuffer_target_event &ev)
+intern void release_buffer_target_render_resources(renderer *rndr, rbuffer_target *item)
 {
-    rbuffer_target *item = place_slot(&rndr->pitems.rtargets.buffers, ev.hndl);
+    // Add in our deferred frees
+    for (u32 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+        deferred_free df{};
+        df.type = DEFERRED_FREE_TYPE_BUFFER;
+        df.buf = item->frames[i].buffer;
+        arr_push_back(&rndr->deferred_frees[i], df);
+    }
+}
+
+intern void process_destroy_buf_target_event(renderer *rndr, const rbuffer_target_handle &hndl)
+{
+    auto item = get_slot_item(&rndr->pitems.rtargets.buffers, hndl);
+    asrt(item);
+    clear_slot(&rndr->pitems.rtargets.buffers, hndl);
+    release_buffer_target_render_resources(rndr, item);
+}
+
+intern void process_rbuffer_target_upsert_event(renderer *rndr, const rproxy_upsert_rbuffer_target_event &ev, idx_t)
+{
+    rbuffer_target *item = get_slot_item(&rndr->pitems.rtargets.buffers, ev.hndl);
+    if (item) {
+        release_buffer_target_render_resources(rndr, item);
+    }
+    else {
+        item = place_slot(&rndr->pitems.rtargets.buffers, ev.hndl);
+    }
+
     strncpy(item->name, ev.name, SMALL_STR_LEN - 1);
     // TODO: Don't actually just have cfg in the ci - edit this to only include actual needed things - for now we just
     // use it
@@ -1104,22 +1210,42 @@ intern void process_rbuffer_target_create_event(renderer *rndr, const rproxy_cre
     }
 }
 
-intern void *get_desc_block_ptr(const desc_block_buffer &b, idx_t idx, idx_t fif)
+intern void release_shader_render_resources(rshader_info *item, vkr_context *vk)
 {
-    asrt(idx < b.fif_block_count);
-    return (u8 *)b.buffer.mem_info.pMappedData + b.block_size * (fif * b.fif_block_count + idx);
+    for (u32 j = 0; j < RSHADER_STAGE_TYPE_COUNT; ++j) {
+        auto stage = &item->stages[j];
+        vkr_terminate_shader_module(stage->sm, vk);
+        stage->sm = VK_NULL_HANDLE;
+        stage->specialized_info = nullptr;
+        memset(stage->entry_point, 0, SMALL_STR_LEN);
+    }
 }
 
-intern void process_rshader_create_event(renderer *rndr, const rproxy_create_rshader_event &ev)
+intern void process_destroy_shdr_event(renderer *rndr, const rshader_handle &hndl)
 {
-    rshader_info *shdr = place_slot(&rndr->pitems.shaders, ev.hndl);
+    auto item = get_slot_item(&rndr->pitems.shaders, hndl);
+    asrt(item);
+    clear_slot(&rndr->pitems.shaders, hndl);
+    release_shader_render_resources(item, &rndr->vk);
+}
+
+intern void process_rshader_upsert_event(renderer *rndr, const rproxy_upsert_rshader_event &ev, idx_t)
+{
+    rshader_info *shdr = get_slot_item(&rndr->pitems.shaders, ev.hndl);
+    if (shdr) {
+        release_shader_render_resources(shdr, &rndr->vk);
+    }
+    else {
+        shdr = place_slot(&rndr->pitems.shaders, ev.hndl);
+    }
+
     strncpy(shdr->name, ev.name, SMALL_STR_LEN - 1);
     for (u8 i = 0; i < RSHADER_STAGE_TYPE_COUNT; ++i) {
         shdr->stages[i] = ev.stages[i];
     }
 }
 
-intern void process_rmaterial_upsert_event(renderer *rndr, const rproxy_upsert_rmaterial_event &ev)
+intern void process_rmaterial_upsert_event(renderer *rndr, const rproxy_upsert_rmaterial_event &ev, idx_t)
 {
     auto mat = get_slot_item(&rndr->pitems.materials.items, ev.hndl);
     if (!mat) mat = place_slot(&rndr->pitems.materials.items, ev.hndl);
@@ -1144,11 +1270,42 @@ intern void process_rmaterial_upsert_event(renderer *rndr, const rproxy_upsert_r
     }
 }
 
-intern void process_rtechnique_create_event(renderer *rndr, const rproxy_create_rtechnique_event &ev)
+intern void release_technique_render_resouces(renderer *rndr, rtechnique_info *item, idx_t prev_fif)
 {
-    rtechnique_info *rt_info = place_slot(&rndr->pitems.techniques, ev.hndl);
-    strncpy(rt_info->name, ev.name, SMALL_STR_LEN - 1);
+    for (u32 j = 0; j < item->rpass_plines.size; ++j) {
+        auto pass = &item->rpass_plines[j];
+        auto pl_item = get_slot_item(&rndr->pline_cache.items, pass->pline);
+        asrt(release_slot(&rndr->pline_cache.items, pass->pline));
+        asrt(hmap_remove(&rndr->pline_cache.key_lut, pl_item->key));
 
+        deferred_free df{};
+        df.type = DEFERRED_FREE_TYPE_PIPELINE;
+        df.pl = (VkPipeline)pl_item->gpu_d;
+        arr_push_back(&rndr->deferred_frees[prev_fif], df);
+    }
+    item->rpass_plines.size = 0;
+}
+
+intern void process_destroy_tech_event(renderer *rndr, const rtechnique_handle &hndl, idx_t prev_fif)
+{
+    auto item = get_slot_item(&rndr->pitems.techniques, hndl);
+    asrt(item);
+    clear_slot(&rndr->pitems.techniques, hndl);
+    release_technique_render_resouces(rndr, item, prev_fif);
+}
+
+intern void process_rtechnique_upsert_event(renderer *rndr, const rproxy_upsert_rtechnique_event &ev, idx_t fif)
+{
+    auto rt_info = get_slot_item(&rndr->pitems.techniques, ev.hndl);
+    if (rt_info) {
+        idx_t prev_fif = get_prev_fif(fif);
+        release_technique_render_resouces(rndr, rt_info, prev_fif);
+    }
+    else {
+        rt_info = place_slot(&rndr->pitems.techniques, ev.hndl);
+    }
+
+    strncpy(rt_info->name, ev.name, SMALL_STR_LEN - 1);
     rt_info->rbp = ev.rbp;
     auto rbp_bp = get_render_blueprint(rndr, rt_info->rbp);
     asrt(rbp_bp);
@@ -1327,97 +1484,11 @@ intern void process_rtechnique_create_event(renderer *rndr, const rproxy_create_
 }
 
 template<class T, sizet N, class Func>
-intern void process_rproxy_event(renderer *rndr, spsc_queue<T, N> *q, Func f)
+intern void process_rproxy_event(renderer *rndr, spsc_queue<T, N> *q, idx_t fif, Func f)
 {
     T ev{};
     spsc_pop(q, &ev);
-    f(rndr, ev);
-}
-
-intern void process_destroy_tex_target_event(renderer *rndr, const rtexture_target_handle &hndl)
-{
-    auto item = get_slot_item(&rndr->pitems.rtargets.textures, hndl);
-    asrt(item);
-    clear_slot(&rndr->pitems.rtargets.textures, hndl);
-
-    // Add in our deferred frees
-    for (u32 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
-        deferred_free df{};
-        df.type = DEFERRED_FREE_TYPE_IMAGE;
-        df.img = item->frames[i].image;
-        arr_push_back(&rndr->deferred_frees[i], df);
-
-        df.type = DEFERRED_FREE_TYPE_IMAGE_VIEW;
-        df.iv = item->frames[i].view;
-        arr_push_back(&rndr->deferred_frees[i], df);
-    }
-}
-
-intern void process_destroy_buf_target_event(renderer *rndr, const rbuffer_target_handle &hndl)
-{
-    auto item = get_slot_item(&rndr->pitems.rtargets.buffers, hndl);
-    asrt(item);
-    clear_slot(&rndr->pitems.rtargets.buffers, hndl);
-
-    // Add in our deferred frees
-    for (u32 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
-        deferred_free df{};
-        df.type = DEFERRED_FREE_TYPE_BUFFER;
-        df.buf = item->frames[i].buffer;
-        arr_push_back(&rndr->deferred_frees[i], df);
-    }
-}
-
-intern void process_destroy_shdr_event(renderer *rndr, const rshader_handle &hndl)
-{
-    auto item = get_slot_item(&rndr->pitems.shaders, hndl);
-    asrt(item);
-    clear_slot(&rndr->pitems.shaders, hndl);
-    for (u32 j = 0; j < RSHADER_STAGE_TYPE_COUNT; ++j) {
-        auto stage = &item->stages[j];
-        vkr_terminate_shader_module(stage->sm, &rndr->vk);
-    }
-}
-
-intern void process_destroy_tech_event(renderer *rndr, const rtechnique_handle &hndl, idx_t prev_fif)
-{
-    auto item = get_slot_item(&rndr->pitems.techniques, hndl);
-    asrt(item);
-    clear_slot(&rndr->pitems.techniques, hndl);
-
-    for (u32 j = 0; j < item->rpass_plines.size; ++j) {
-        auto pass = &item->rpass_plines[j];
-        auto pl_item = get_slot_item(&rndr->pline_cache.items, pass->pline);
-        asrt(release_slot(&rndr->pline_cache.items, pass->pline));
-        asrt(hmap_remove(&rndr->pline_cache.key_lut, pl_item->key));
-
-        deferred_free df{};
-        df.type = DEFERRED_FREE_TYPE_PIPELINE;
-        df.pl = (VkPipeline)pl_item->gpu_d;
-        arr_push_back(&rndr->deferred_frees[prev_fif], df);
-    }
-}
-
-intern void process_destroy_tex_event(renderer *rndr, const rtexture_handle &hndl)
-{
-    auto pool = &rndr->pitems.textures.pools[hndl.pool_idx];
-    auto item = get_slot_item(&pool->tpool, hndl.hndl);
-    asrt(item);
-    clear_slot(&pool->tpool, hndl.hndl);
-}
-
-intern void process_destroy_geom_event(renderer *rndr, const rgeom_handle &hndl, idx_t prev_fif)
-{
-    auto item = get_slot_item(&rndr->pitems.geometry, hndl);
-    asrt(item);
-    clear_slot(&rndr->pitems.geometry, hndl);
-
-    deferred_free df{.type = DEFERRED_FREE_TYPE_VIRTUAL_ALLOC};
-    df.valloc = {item->vert_block, item->vert_mem};
-    arr_push_back(&rndr->deferred_frees[prev_fif], df);
-
-    df.valloc = {item->ind_block, item->ind_mem};
-    arr_push_back(&rndr->deferred_frees[prev_fif], df);
+    f(rndr, ev, fif);
 }
 
 intern void process_destroy_mat_event(renderer *rndr, const rmaterial_handle &hndl)
@@ -1435,7 +1506,7 @@ intern void process_rproxy_destroy_event(renderer *rndr, idx_t fif)
 {
     rproxy_destroy_event ev{};
     spsc_pop(&rndr->proxy_events.rdestroy_q, &ev);
-    idx_t prev_fif = (fif + MAX_FRAMES_IN_FLIGHT - 1) % MAX_FRAMES_IN_FLIGHT;
+    idx_t prev_fif = get_prev_fif(fif);
     switch (ev.type) {
     case (RPROXY_DESTROY_EVENT_TEXTURE_TARGET):
         process_destroy_tex_target_event(rndr, ev.ttar);
@@ -1469,26 +1540,26 @@ intern void process_frame_proxy_events(renderer *rndr, idx_t fif)
     u8 ev_type{};
     while (spsc_pop(&rndr->proxy_events.frame_ops, &ev_type)) {
         switch (ev_type) {
-        case RPROXY_EVENTQ_CREATE_RTEX_TARGET:
-            process_rproxy_event(rndr, &rndr->proxy_events.rtex_target_create_q, process_rtexture_target_create_event);
+        case RPROXY_EVENTQ_UPSERT_RTEX_TARGET:
+            process_rproxy_event(rndr, &rndr->proxy_events.rtex_target_upsert_q, fif, process_rtexture_target_upsert_event);
             break;
-        case RPROXY_EVENTQ_CREATE_RBUF_TARGET:
-            process_rproxy_event(rndr, &rndr->proxy_events.rbuf_target_create_q, process_rbuffer_target_create_event);
+        case RPROXY_EVENTQ_UPSERT_RBUF_TARGET:
+            process_rproxy_event(rndr, &rndr->proxy_events.rbuf_target_upsert_q, fif, process_rbuffer_target_upsert_event);
             break;
-        case RPROXY_EVENTQ_CREATE_RSHDR:
-            process_rproxy_event(rndr, &rndr->proxy_events.rshdr_create_q, process_rshader_create_event);
+        case RPROXY_EVENTQ_UPSERT_RSHDR:
+            process_rproxy_event(rndr, &rndr->proxy_events.rshdr_upsert_q, fif, process_rshader_upsert_event);
             break;
-        case RPROXY_EVENTQ_CREATE_RTECH:
-            process_rproxy_event(rndr, &rndr->proxy_events.rtech_create_q, process_rtechnique_create_event);
+        case RPROXY_EVENTQ_UPSERT_RTECH:
+            process_rproxy_event(rndr, &rndr->proxy_events.rtech_upsert_q, fif, process_rtechnique_upsert_event);
             break;
-        case RPROXY_EVENTQ_CREATE_RTEX:
-            process_rproxy_event(rndr, &rndr->proxy_events.rtex_create_q, process_rtexture_create_event);
+        case RPROXY_EVENTQ_UPSERT_RTEX:
+            process_rproxy_event(rndr, &rndr->proxy_events.rtex_upsert_q, fif, process_rtexture_upsert_event);
             break;
-        case RPROXY_EVENTQ_CREATE_RGEOM:
-            process_rproxy_event(rndr, &rndr->proxy_events.rgeom_create_q, process_rgeom_create_event);
+        case RPROXY_EVENTQ_UPSERT_RGEOM:
+            process_rproxy_event(rndr, &rndr->proxy_events.rgeom_upsert_q, fif, process_rgeom_upsert_event);
             break;
         case RPROXY_EVENTQ_UPSERT_RMAT:
-            process_rproxy_event(rndr, &rndr->proxy_events.rmat_upsert_q, process_rmaterial_upsert_event);
+            process_rproxy_event(rndr, &rndr->proxy_events.rmat_upsert_q, fif, process_rmaterial_upsert_event);
             break;
         case RPROXY_EVENTQ_DESTROY:
             process_rproxy_destroy_event(rndr, fif);
@@ -1799,17 +1870,19 @@ void record_pending_uploads(renderer *rndr, VkCommandBuffer cmd_buf, idx_t fif)
 
 rtechnique_handle upsert_rtechnique(renderer *rndr, const rtechnique_desc &tdesc)
 {
+    bool new_slot = !is_valid(tdesc.hndl);
     if (tdesc.pass_count == 0) {
         return {};
     }
     asrt(tdesc.pass_count <= MAX_BP_PASS_COUNT);
-    auto hndl = reserve_slot(&rndr->pitems.techniques);
+
+    auto hndl = !new_slot ? tdesc.hndl : reserve_slot(&rndr->pitems.techniques);
     if (!is_valid(hndl)) {
         wlog("No more slots left for %s", tdesc.name);
         return {};
     }
 
-    rproxy_create_rtechnique_event ev{};
+    rproxy_upsert_rtechnique_event ev{};
     ev.hndl = hndl;
     ev.rbp = tdesc.rbp;
     strncpy(ev.name, tdesc.name, SMALL_STR_LEN - 1);
@@ -1817,8 +1890,8 @@ rtechnique_handle upsert_rtechnique(renderer *rndr, const rtechnique_desc &tdesc
     for (sizet i = 0; i < tdesc.pass_count; ++i) {
         ev.passes[i] = tdesc.passes[i];
     }
-    asrt(spsc_push(&rndr->proxy_events.rtech_create_q, ev));
-    asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_CREATE_RTECH));
+    asrt(spsc_push(&rndr->proxy_events.rtech_upsert_q, ev));
+    asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_UPSERT_RTECH));
     return hndl;
 }
 
@@ -1829,31 +1902,35 @@ rtexture_handle upsert_rtexture(renderer *rndr, const rtexture_desc &tdesc)
     asrt(tdesc.meta.dims > uvec2{});
     asrt(tdesc.data_size > 0);
     asrt(tdesc.name);
+    bool new_slot = !is_valid(tdesc.hndl);
 
     // Create rtexture event
-    rproxy_create_rtexture_event ev{};
-    strncpy(ev.name, tdesc.name, SMALL_STR_LEN - 1);
-
     u64 key = hash_type(&tdesc.meta, sizeof(rtexture_meta));
     auto pool_fiter = hmap_find(&rndr->pitems.textures.pmap, key);
     if (!pool_fiter) return {};
-    ev.hndl.pool_idx = pool_fiter->val;
+    if (!new_slot && tdesc.hndl.pool_idx != pool_fiter->val) {
+        wlog("Cannot upsert texture %s as texture meta has moved from pool %u to %u", tdesc.name, tdesc.hndl.pool_idx, pool_fiter->val);
+        return {};
+    }
 
     vkr_texture_pool *pool = &rndr->pitems.textures.pools[pool_fiter->val];
-    ev.hndl.hndl = reserve_slot(&pool->tpool);
-    if (!is_valid(ev.hndl.hndl)) {
+    auto hndl = !new_slot ? tdesc.hndl : rtexture_handle{.pool_idx = pool_fiter->val, .hndl = reserve_slot(&pool->tpool)};
+    if (!is_valid(hndl)) {
         wlog("No more slots left for %s", tdesc.name);
         return {};
     }
 
+    rproxy_upsert_rtexture_event ev{};
+    ev.hndl = hndl;
+    strncpy(ev.name, tdesc.name, SMALL_STR_LEN - 1);
     src_image_data im_data = tdesc.data;
 
     if (!vkr_stage_texture_upload(pool, &im_data, 1, &ev.staging_buf)) {
-        asrt(free_slot(&pool->tpool, ev.hndl.hndl));
+        if (new_slot) asrt(free_slot(&pool->tpool, ev.hndl.hndl));
         return {};
     }
-    asrt(spsc_push(&rndr->proxy_events.rtex_create_q, ev));
-    asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_CREATE_RTEX));
+    asrt(spsc_push(&rndr->proxy_events.rtex_upsert_q, ev));
+    asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_UPSERT_RTEX));
     return ev.hndl;
 }
 
@@ -1871,14 +1948,15 @@ rgeom_handle upsert_rgeometry(renderer *rndr, const rgeom_desc &ci)
     auto gp = &rndr->geom_groups[ci.group];
     asrt(ci.layout < gp->layouts.size);
     auto layout = &gp->layouts[ci.layout];
-
-    rproxy_create_rgeom_event ev{};
-    ev.hndl = reserve_slot(&rndr->pitems.geometry);
-    if (!is_valid(ev.hndl)) {
-        wlog("No more slots left for %s", ci.name);
+    bool new_slot = !is_valid(ci.hndl);
+    auto hndl = !new_slot ? ci.hndl : reserve_slot(&rndr->pitems.geometry);
+    if (!is_valid(hndl)) {
+        wlog("No more geometry slots left for %s", ci.name);
         return {};
     }
 
+    rproxy_upsert_rgeom_event ev{};
+    ev.hndl = hndl;
     ev.group = ci.group;
     ev.layout = ci.layout;
     ev.vert_count = ci.vert_count;
@@ -1909,7 +1987,7 @@ rgeom_handle upsert_rgeometry(renderer *rndr, const rgeom_desc &ci)
             for (u32 i = 0; i < streami; ++i) {
                 vkr_terminate_buffer(&ev.staging_bufs[i], &rndr->vk);
             }
-            asrt(free_slot(&rndr->pitems.geometry, ev.hndl));
+            if (new_slot) asrt(free_slot(&rndr->pitems.geometry, ev.hndl));
             return {};
         }
     }
@@ -1923,30 +2001,31 @@ rgeom_handle upsert_rgeometry(renderer *rndr, const rgeom_desc &ci)
         for (u32 i = 0; i < layout->vert_streams.size; ++i) {
             vkr_terminate_buffer(&ev.staging_bufs[i], &rndr->vk);
         }
-        asrt(free_slot(&rndr->pitems.geometry, ev.hndl));
+        if (new_slot) asrt(free_slot(&rndr->pitems.geometry, ev.hndl));
         return {};
     }
 
-    asrt(spsc_push(&rndr->proxy_events.rgeom_create_q, ev));
-    asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_CREATE_RGEOM));
+    asrt(spsc_push(&rndr->proxy_events.rgeom_upsert_q, ev));
+    asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_UPSERT_RGEOM));
     return ev.hndl;
 }
 
 rshader_handle upsert_rshader(renderer *rndr, const rshader_desc &sdr_info)
 {
+    bool new_slot = !is_valid(sdr_info.hndl);
     if (sdr_info.stage_cnt == 0) return {};
-    asrt(sdr_info.name);
-    asrt(sdr_info.stages);
-
-    auto hndl = reserve_slot(&rndr->pitems.shaders);
+    auto hndl = !new_slot ? sdr_info.hndl : reserve_slot(&rndr->pitems.shaders);
     if (!is_valid(hndl)) {
         wlog("No more slots left for %s", sdr_info.name);
         return {};
     }
 
+    asrt(sdr_info.name);
+    asrt(sdr_info.stages);
+
     // Shader modules are created here on the sim thread - vkCreate* calls don't need external sync on the device
     // and the host allocator is thread aware. The render thread only copies the module handles into the pool item.
-    rproxy_create_rshader_event ev{};
+    rproxy_upsert_rshader_event ev{};
     ev.hndl = hndl;
     strncpy(ev.name, sdr_info.name, SMALL_STR_LEN - 1);
     for (u8 i = 0; i < sdr_info.stage_cnt; ++i) {
@@ -1960,7 +2039,7 @@ rshader_handle upsert_rshader(renderer *rndr, const rshader_desc &sdr_info)
                     vkr_terminate_shader_module(ev.stages[t].sm, &rndr->vk);
                 }
             }
-            asrt(free_slot(&rndr->pitems.shaders, hndl));
+            if (new_slot) asrt(free_slot(&rndr->pitems.shaders, hndl));
             return {};
         }
 
@@ -1970,8 +2049,8 @@ rshader_handle upsert_rshader(renderer *rndr, const rshader_desc &sdr_info)
         cur_st->specialized_info = nullptr;
     }
 
-    asrt(spsc_push(&rndr->proxy_events.rshdr_create_q, ev));
-    asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_CREATE_RSHDR));
+    asrt(spsc_push(&rndr->proxy_events.rshdr_upsert_q, ev));
+    asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_UPSERT_RSHDR));
     return hndl;
 }
 
@@ -1979,7 +2058,7 @@ rmaterial_handle upsert_rmaterial(renderer *rndr, const rmaterial_desc &md)
 {
     auto hndl = is_valid(md.hndl) ? md.hndl : reserve_slot(&rndr->pitems.materials.items);
     if (!is_valid(hndl)) {
-        wlog("No more slots left for materials");
+        wlog("No more material slots left for %s", md.name);
         return {};
     }
 
@@ -2024,13 +2103,14 @@ rformat get_swapchain_format(renderer *rnd)
 
 rtexture_target_handle upsert_rtexture_target(renderer *rndr, const rtexture_target_desc &ci)
 {
-    auto hndl = reserve_slot(&rndr->pitems.rtargets.textures);
+    bool new_slot = !is_valid(ci.hndl);
+    auto hndl = !new_slot ? ci.hndl : reserve_slot(&rndr->pitems.rtargets.textures);
     if (!is_valid(hndl)) {
         wlog("No more slots left for %s", ci.name);
         return {};
     }
 
-    rproxy_create_rtexture_target_event ev{};
+    rproxy_upsert_rtexture_target_event ev{};
     ev.hndl = hndl;
     strncpy(ev.name, ci.name, SMALL_STR_LEN - 1);
     if (!test_flags(ci.flags, RTARGET_TEXTURE_FLAG_RESIZE_WITH_WINDOW)) {
@@ -2041,8 +2121,8 @@ rtexture_target_handle upsert_rtexture_target(renderer *rndr, const rtexture_tar
     ev.format = ci.format;
     ev.type = ci.type;
 
-    asrt(spsc_push(&rndr->proxy_events.rtex_target_create_q, ev));
-    asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_CREATE_RTEX_TARGET));
+    asrt(spsc_push(&rndr->proxy_events.rtex_target_upsert_q, ev));
+    asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_UPSERT_RTEX_TARGET));
     // Hash the truncated name so the key matches the id the render thread sets on the item
     hmap_insert(&rndr->pitems.rtargets.texture_id_map, make_rid(ev.name), hndl);
     return hndl;
@@ -2061,18 +2141,19 @@ rtexture_target *get_rtexture_target(renderer *rndr, rtexture_target_handle hndl
 
 rbuffer_target_handle upsert_rbuffer_target(renderer *rndr, const rbuffer_target_desc &ci)
 {
-    auto hndl = reserve_slot(&rndr->pitems.rtargets.buffers);
+    bool new_slot = !is_valid(ci.hndl);
+    auto hndl = !new_slot ? ci.hndl : reserve_slot(&rndr->pitems.rtargets.buffers);
     if (!is_valid(hndl)) {
         wlog("No more slots left for %s", ci.name);
         return {};
     }
 
-    rproxy_create_rbuffer_target_event ev{};
+    rproxy_upsert_rbuffer_target_event ev{};
     ev.hndl = hndl;
     strncpy(ev.name, ci.name, SMALL_STR_LEN - 1);
     ev.cfg = ci.cfg;
-    asrt(spsc_push(&rndr->proxy_events.rbuf_target_create_q, ev));
-    asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_CREATE_RBUF_TARGET));
+    asrt(spsc_push(&rndr->proxy_events.rbuf_target_upsert_q, ev));
+    asrt(spsc_push(&rndr->proxy_events.frame_ops, (u8)RPROXY_EVENTQ_UPSERT_RBUF_TARGET));
     // Hash the truncated name so the key matches the id the render thread sets on the item
     hmap_insert(&rndr->pitems.rtargets.buffer_id_map, make_rid(ev.name), hndl);
     return hndl;

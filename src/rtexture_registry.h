@@ -50,16 +50,6 @@ struct rtexture_regisitry_cfg
     vkr_context *vk;
 };
 
-struct rtexture_desc
-{
-    const char *name;
-    // Pixel data
-    const void *data;
-    // For validation basically
-    sizet data_size;
-    rtexture_meta meta;
-};
-
 b8 is_valid(const rtexture_handle &h);
 u32 get_slot_used_count(const rtexture_registry &reg);
 

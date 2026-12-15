@@ -88,7 +88,8 @@ struct render_job_cb_entry
 
 using render_job_cb_hmap = hmap<rid, render_job_cb_entry>;
 
-struct snapshot_prep_params {
+struct snapshot_prep_params
+{
     renderer *rndr;
     asset_cache *ac;
     comp_db *cdb;
@@ -123,63 +124,29 @@ struct material_ssbo_user_data
 
 // Setup vert/index buffers (stream group) for this geometry type and get the runtime id for it
 u32 setup_geometry_stream_group(renderer *rndr);
+void capture_material_ssbo_user_data(void *user_data, const void *mat);
 
 bool push_upsert_geometry(renderer *rndr, geometry *geom, u32 stream_gp, mem_arena *arena);
-u32 push_upsert_geometries(renderer *rndr, geometry_pool *geoms, u32 stream_gp, mem_arena *scratch);
-u32 push_upsert_geometries(renderer *rndr, geometry *const geoms[], u32 count, u32 stream_gp, mem_arena *scratch);
-bool push_destroy_geometry(renderer *rndr, geometry *geom);
-u32 push_destroy_geometries(renderer *rndr, asset_pool<geometry> *geom_pool);
-u32 push_destroy_geometries(renderer *rndr, geometry *const geoms[], u32 count);
+bool push_destroy_geometry(renderer *rndr, const rgeom_handle &rhndl);
 
 bool push_upsert_texture(renderer *rndr, texture *tex, mem_arena *scratch);
-u32 push_upsert_textures(renderer *rndr, texture_pool *tex_pool, mem_arena *scratch);
-u32 push_upsert_textures(renderer *rndr, texture *const textures[], u32 count, mem_arena *scratch);
-bool push_destroy_texture(renderer *rndr, texture *tex);
-u32 push_destroy_textures(renderer *rndr, texture_pool *tex_pool);
-u32 push_destroy_textures(renderer *rndr, texture *const textures[], u32 count);
+bool push_destroy_texture(renderer *rndr, const rtexture_handle &rhndl);
 
 bool push_upsert_technique(renderer *rndr, technique *tech, const shader_pool &sp, mem_arena *scratch);
-u32 push_upsert_techniques(renderer *rndr, technique_pool *tech_pool, const shader_pool &sp, mem_arena *scratch);
-u32 push_upsert_techniques(renderer *rndr, technique *const techs[], u32 count, const shader_pool &sp, mem_arena *scratch);
-bool push_destroy_technique(renderer *rndr, technique *tech);
-u32 push_destroy_techniques(renderer *rndr, technique_pool *tech_pool);
-u32 push_destroy_techniques(renderer *rndr, technique *const techs[], u32 count);
+bool push_destroy_technique(renderer *rndr, const rtechnique_handle &rhndl);
 
-void capture_material_ssbo_user_data(void *user_data, const void *mat);
 bool push_upsert_material(renderer *rndr, material *mat, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch);
-u32 push_upsert_materials(renderer *rndr, material_pool *mat_pool, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch);
-u32 push_upsert_materials(renderer *rndr,
-                          material *const mats[],
-                          u32 count,
-                          const texture_pool &txpool,
-                          const technique_pool &tpool,
-                          mem_arena *scratch);
-bool push_destroy_material(renderer *rndr, material *mat);
-u32 push_destroy_materials(renderer *rndr, material_pool *mat_pool);
-u32 push_destroy_materials(renderer *rndr, material *const mats[], u32 count);
+bool push_destroy_material(renderer *rndr, const rmaterial_handle &rhndl);
 
 bool push_upsert_shader(renderer *rndr, shader *shdr, mem_arena *scratch);
-u32 push_upsert_shaders(renderer *rndr, shader_pool *shdr_pool, mem_arena *scratch);
-u32 push_upsert_shaders(renderer *rndr, shader *const shdrs[], u32 count, mem_arena *scratch);
-bool push_destroy_shader(renderer *rndr, shader *shdr);
-u32 push_destroy_shaders(renderer *rndr, shader_pool *shdr_pool);
-u32 push_destroy_shaders(renderer *rndr, shader *const shdrs[], u32 count);
+bool push_destroy_shader(renderer *rndr, const rshader_handle &rhndl);
 
-bool push_upsert_drawable(renderer *rndr, static_mesh *sm);
-u32 push_upsert_drawables(renderer *rndr, static_mesh_tbl *sm_tbl);
-u32 push_upsert_drawables(renderer *rndr, static_mesh *const sms[], u32 count);
-bool push_destroy_drawable(renderer *rndr, static_mesh *sm);
-u32 push_destroy_drawables(renderer *rndr, static_mesh_tbl *sm_tbl);
-u32 push_destroy_drawables(renderer *rndr, static_mesh *const sms[], u32 count);
-
-// Remove transforms from the render dirty bitfield that have been confirmed by the renderer and register
-// transforms that are not registered yet
 void prepare_geometries(renderer *rndr, geometry_pool *geoms, u32 stream_gp, mem_arena *scratch);
 void prepare_textures(renderer *rndr, texture_pool *tex_pool, mem_arena *scratch);
 void prepare_shaders(renderer *rndr, shader_pool *shdrs, mem_arena *scratch);
 void prepare_techniques(renderer *rndr, technique_pool *techs, const shader_pool &sp, mem_arena *scratch);
 void prepare_materials(renderer *rndr, material_pool *mats, const texture_pool &txpool, const technique_pool &tpool, mem_arena *scratch);
-
+void prepare_static_meshes(renderer *rndr, static_mesh_tbl *tbl, u32 confirmed_step);
 void prepare_transforms(renderer *rndr, transform_tbl *tbl, u32 confirmed_step);
 
 void prepare_assets(renderer *rndr, asset_cache *ac, u32 geom_stream_gp, mem_arena *scratch);

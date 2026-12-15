@@ -17,6 +17,23 @@ void terminate_asset(texture *tex)
     release_ram_data(tex);
 }
 
+void copy_asset(texture *dst, const texture *src)
+{
+    auto sz = get_texture_memsize(src);
+    auto pixels = dst->pixels;
+    if (src->pixels) {
+        pixels = pixels ? mem_realloc(pixels, sz, dst->fl) : mem_alloc(sz, dst->fl);
+        memcpy(pixels, src->pixels, sz);
+    }
+    else {
+        mem_free(pixels, dst->fl);
+        pixels = nullptr;
+    }
+
+    *dst = *src;
+    dst->pixels = pixels;
+}
+
 u32 get_texture_pixel_count(const texture *tex)
 {
     return tex->dims.w * tex->dims.h * (test_flags(tex->flags, make_flag(TEXTURE_CUBEMAP_BIT)) ? 6 : 1);

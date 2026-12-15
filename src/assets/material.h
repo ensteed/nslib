@@ -1,6 +1,7 @@
 #pragma once
 #include "asset_cache.h" // IWYU pragma: export
 #include "asset_macros.h"
+#include "render_ext.h"
 #include "../containers/array.h"
 #include "raster_defs.h"
 #include "../render_defs.h"
@@ -79,9 +80,10 @@ pup_func(material)
     pup_member(textures);
 }
 
-DEFINE_ASSET_POOL_TYPE(material);
+DEFINE_ASSET_POOL_TYPE(material, renderer_asset_ext<rmaterial_handle>);
 
 void init_asset(material *mat);
 void terminate_asset(material *mat);
+ASSET_DEFAULT_COPY(material);
 
 } // namespace nslib

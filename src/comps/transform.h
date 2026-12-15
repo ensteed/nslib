@@ -6,10 +6,9 @@
 #include "../math/primitives.h"
 #include "../render_defs.h"
 
-
 namespace nslib
 {
-    
+
 struct tf_heirarchy
 {
     idx_t parent{INVALID_IDX};
@@ -41,7 +40,6 @@ struct transform_system
 };
 
 COMP_TBL(transform, transform_system, null_type);
-COMP_EMPTY_INIT_TERM(transform);
 void comp_added(transform_tbl *tbl, transform_system *sys, idx_t comp_i);
 void comp_removed(transform_tbl *tbl, transform_system *sys, idx_t comp_i);
 
@@ -52,10 +50,16 @@ void calc_world(transform_tbl *tbl, idx_t comp_i);
 transform_trs peek_world(const transform_tbl &tbl, idx_t comp_i);
 void update_world_transforms(transform_tbl *tbl);
 
+COMP_EMPTY_INIT_TERM(transform);
+inline void copy_comp(transform *dst, const transform *src)
+{
+    *dst = *src;
+    dst->rhndl = {};
+}
+
 void mark_transform_dirty(transform_tbl *tbl, idx_t comp);
 void update_transform_pos(transform_tbl *tbl, idx_t tform, const vec3 &pos);
 void update_transform_orientation(transform_tbl *tbl, idx_t tform, const quat &q);
 void update_transform_scale(transform_tbl *tbl, idx_t tform, const vec3 &s);
-
 
 } // namespace nslib

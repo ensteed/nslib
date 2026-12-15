@@ -55,8 +55,9 @@ pup_func(camera)
 }
 
 COMP_TBL(camera, null_type, null_type);
-COMP_EMPTY_TBL_HOOKS(camera, null_type);
+COMP_TBL_EMPTY_HOOKS(camera, null_type);
 COMP_EMPTY_INIT_TERM(camera);
+COMP_DEFAULT_COPY(camera);
 
 void update_projection_mats(camera_tbl *tbl);
 

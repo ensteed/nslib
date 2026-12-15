@@ -1,8 +1,8 @@
 #pragma once
-#include "comp_db.h"
+#include "comp_db.h" // IWYU pragma: export
 #include "comp_macros.h"
 #include "../render_defs.h"
-#include "../containers/slot_pool.h"
+#include "../containers/slot_pool.h" // IWYU pragma: export
 
 namespace nslib
 {
@@ -22,9 +22,31 @@ struct static_mesh
     rdrawable_handle rhndl;
 };
 
-COMP_TBL(static_mesh, null_type, null_type);
-COMP_EMPTY_TBL_HOOKS(static_mesh, null_type);
+struct removed_static_mesh_entry
+{
+    rdrawable_handle rhndl;
+    u32 step;
+};
+
+struct static_mesh_system
+{
+    array<u64> render_dirty;
+    array<removed_static_mesh_entry> pending_removes;
+};
+
+COMP_TBL(static_mesh, static_mesh_system, null_type);
+void comp_added(static_mesh_tbl *tbl, static_mesh_system *sys, idx_t comp_i);
+void comp_removed(static_mesh_tbl *tbl, static_mesh_system *sys, idx_t comp_i);
+
+void init_comp_system(const static_mesh_tbl *tbl, static_mesh_system *sys, const null_type &);
+void terminate_comp_system(const static_mesh_tbl *tbl, static_mesh_system *sys);
+
 void init_comp(static_mesh *sm, mem_arena *arena);
 void terminate_comp(static_mesh *sm);
+inline void copy_comp(static_mesh *dst, const static_mesh *src)
+{
+    *dst = *src;
+    dst->rhndl = {};
+}
 
 } // namespace nslib

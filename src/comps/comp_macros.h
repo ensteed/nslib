@@ -29,15 +29,15 @@
     {                                                                                                                                      \
         return remove_comp_tbl<comp_name, system_t>(cdb);                                                                                  \
     }                                                                                                                                      \
-    inline idx_t add_##comp_name(comp_name##_tbl *ctbl, ent_id entity, const comp_name &copy = {})                                         \
+    inline idx_t add_##comp_name(comp_name##_tbl *ctbl, ent_id entity, const comp_name *copy = nullptr)                                    \
     {                                                                                                                                      \
         return add_comp<comp_name, system_t>(ctbl, entity, copy);                                                                          \
     }                                                                                                                                      \
-    inline idx_t add_##comp_name(comp_db *cdb, ent_id entity, const comp_name &copy = {})                                                  \
+    inline idx_t add_##comp_name(comp_db *cdb, ent_id entity, const comp_name *copy = nullptr)                                             \
     {                                                                                                                                      \
         return add_comp<comp_name, system_t>(cdb, entity, copy);                                                                           \
     }                                                                                                                                      \
-    inline idx_t add_##comp_name(entity *ent, const comp_name &copy = {})                                                                  \
+    inline idx_t add_##comp_name(entity *ent, const comp_name *copy = nullptr)                                                             \
     {                                                                                                                                      \
         return add_comp<comp_name, system_t>(ent, copy);                                                                                   \
     }                                                                                                                                      \
@@ -61,11 +61,11 @@
     {                                                                                                                                      \
         return get_comp(ctbl, comp_idx);                                                                                                   \
     }                                                                                                                                      \
-    inline sizet get_##comp_name##_ind(const comp_name##_tbl *ctbl, const comp_name &comp)                                                 \
+    inline idx_t get_##comp_name##_ind(const comp_name##_tbl *ctbl, const comp_name &comp)                                                 \
     {                                                                                                                                      \
         return get_comp_ind<comp_name, system_t>(ctbl, comp);                                                                              \
     }                                                                                                                                      \
-    inline sizet get_##comp_name##_ind(const comp_db &cdb, const comp_name &comp)                                                          \
+    inline idx_t get_##comp_name##_ind(const comp_db &cdb, const comp_name &comp)                                                          \
     {                                                                                                                                      \
         return get_comp_ind<comp_name, system_t>(cdb, comp);                                                                               \
     }                                                                                                                                      \
@@ -82,11 +82,17 @@
         return remove_comp<comp_name, system_t>(ent);                                                                                      \
     }
 
-#define COMP_EMPTY_TBL_HOOKS(comp_name, system_t)                                                                                          \
+#define COMP_TBL_EMPTY_HOOKS(comp_name, system_t)                                                                                          \
     inline void comp_added(comp_name##_tbl *, system_t *, idx_t)                                                                           \
     {}                                                                                                                                     \
     inline void comp_removed(comp_name##_tbl *, system_t *, idx_t)                                                                         \
     {}
+
+#define COMP_DEFAULT_COPY(comp_type)                                                                                                       \
+    inline void copy_comp(comp_type *dst, const comp_type *src)                                                                            \
+    {                                                                                                                                      \
+        *dst = *src;                                                                                                                       \
+    }
 
 #define COMP_EMPTY_INIT_TERM(comp_type)                                                                                                    \
     inline void init_comp(comp_type *, mem_arena *)                                                                                        \

@@ -79,6 +79,7 @@ struct rshader_stage_desc
 struct rshader_desc
 {
     const char *name;
+    rshader_handle hndl;
     rshader_stage_desc *stages;
     u8 stage_cnt;
 };
@@ -152,6 +153,7 @@ struct rtechnique_pass_desc
 struct rtechnique_desc
 {
     const rtechnique_pass_desc *passes;
+    rtechnique_handle hndl;
     rblueprint_handle rbp;
     sizet pass_count;
     const char *name;
@@ -337,6 +339,7 @@ struct geom_stream_group
 struct rgeom_desc
 {
     const char *name{};
+    rgeom_handle hndl;
     // Which geometry streams group
     u32 group{};
     // The specific layout to use within the geometry streams group
@@ -460,13 +463,13 @@ struct rresource_target_registry
 struct rbuffer_target_desc
 {
     const char *name;
+    rbuffer_target_handle hndl;
     vkr_buffer_cfg cfg{};
 };
 
 struct rmaterial_desc
 {
     const char *name;
-    // Materials can be updated, so we include a handle for that update
     rmaterial_handle hndl;
     rdraw_dyn_state dstate;
     rdraw_state_override_flags override_mask;
@@ -480,6 +483,17 @@ struct rmaterial_desc
     const void *ssbo_sim_user;
 };
 
+struct rtexture_desc
+{
+    const char *name;
+    rtexture_handle hndl;
+    // Pixel data
+    const void *data;
+    // For validation basically
+    sizet data_size;
+    rtexture_meta meta;
+};
+
 enum rtarget_texture_type
 {
     RTARGET_TEXTURE_TYPE_COLOR,
@@ -491,6 +505,7 @@ enum rtarget_texture_type
 struct rtexture_target_desc
 {
     const char *name;
+    rtexture_target_handle hndl;
     rformat format;
     rtarget_texture_type type;
     svec2 dims;
@@ -634,7 +649,7 @@ using rdrawable_pool = slot_pool<rdrawable>;
 using rtransform_pool = slot_pool<rtransform>;
 using rtransform_active_set_pool = active_set_pool<rtransform>;
 
-struct rproxy_create_rtexture_target_event
+struct rproxy_upsert_rtexture_target_event
 {
     rtexture_target_handle hndl;
     small_str name;
@@ -644,14 +659,14 @@ struct rproxy_create_rtexture_target_event
     u32 flags;
 };
 
-struct rproxy_create_rbuffer_target_event
+struct rproxy_upsert_rbuffer_target_event
 {
     rbuffer_target_handle hndl;
     small_str name;
     vkr_buffer_cfg cfg;
 };
 
-struct rproxy_create_rshader_event
+struct rproxy_upsert_rshader_event
 {
     rshader_handle hndl;
     small_str name;
@@ -659,7 +674,7 @@ struct rproxy_create_rshader_event
     rshader_stage_info stages[RSHADER_STAGE_TYPE_COUNT]{};
 };
 
-struct rproxy_create_rtechnique_event
+struct rproxy_upsert_rtechnique_event
 {
     rtechnique_handle hndl;
     rblueprint_handle rbp;
@@ -667,14 +682,14 @@ struct rproxy_create_rtechnique_event
     small_str name;
 };
 
-struct rproxy_create_rtexture_event
+struct rproxy_upsert_rtexture_event
 {
     rtexture_handle hndl;
     vkr_buffer staging_buf;
     small_str name;
 };
 
-struct rproxy_create_rgeom_event
+struct rproxy_upsert_rgeom_event
 {
     rgeom_handle hndl;
     small_str name;
@@ -729,12 +744,12 @@ struct rproxy_destroy_event
 enum rproxy_eventq_type
 {
     RPROXY_EVENTQ_FRAME_OPS,
-    RPROXY_EVENTQ_CREATE_RTEX_TARGET,
-    RPROXY_EVENTQ_CREATE_RBUF_TARGET,
-    RPROXY_EVENTQ_CREATE_RSHDR,
-    RPROXY_EVENTQ_CREATE_RTECH,
-    RPROXY_EVENTQ_CREATE_RTEX,
-    RPROXY_EVENTQ_CREATE_RGEOM,
+    RPROXY_EVENTQ_UPSERT_RTEX_TARGET,
+    RPROXY_EVENTQ_UPSERT_RBUF_TARGET,
+    RPROXY_EVENTQ_UPSERT_RSHDR,
+    RPROXY_EVENTQ_UPSERT_RTECH,
+    RPROXY_EVENTQ_UPSERT_RTEX,
+    RPROXY_EVENTQ_UPSERT_RGEOM,
     RPROXY_EVENTQ_UPSERT_RMAT,
     RPROXY_EVENTQ_DESTROY,
 };
@@ -744,12 +759,12 @@ enum rproxy_eventq_type
 struct rproxy_event_queues
 {
     spsc_queue<u8, MAX_CREATE_EVENTS_PER_FRAME> frame_ops;
-    spsc_queue<rproxy_create_rtexture_target_event, MAX_TEX_TARGET_CREATE_EVENTS_PER_FRAME> rtex_target_create_q;
-    spsc_queue<rproxy_create_rbuffer_target_event, MAX_BUF_TARGET_CREATE_EVENTS_PER_FRAME> rbuf_target_create_q;
-    spsc_queue<rproxy_create_rshader_event, MAX_SHDR_CREATE_EVENTS_PER_FRAME> rshdr_create_q;
-    spsc_queue<rproxy_create_rtechnique_event, MAX_TECH_CREATE_EVENTS_PER_FRAME> rtech_create_q;
-    spsc_queue<rproxy_create_rtexture_event, MAX_TEX_CREATE_EVENTS_PER_FRAME> rtex_create_q;
-    spsc_queue<rproxy_create_rgeom_event, MAX_GEOM_CREATE_EVENTS_PER_FRAME> rgeom_create_q;
+    spsc_queue<rproxy_upsert_rtexture_target_event, MAX_TEX_TARGET_UPSERT_EVENTS_PER_FRAME> rtex_target_upsert_q;
+    spsc_queue<rproxy_upsert_rbuffer_target_event, MAX_BUF_TARGET_UPSERT_EVENTS_PER_FRAME> rbuf_target_upsert_q;
+    spsc_queue<rproxy_upsert_rshader_event, MAX_SHDR_UPSERT_EVENTS_PER_FRAME> rshdr_upsert_q;
+    spsc_queue<rproxy_upsert_rtechnique_event, MAX_TECH_UPSERT_EVENTS_PER_FRAME> rtech_upsert_q;
+    spsc_queue<rproxy_upsert_rtexture_event, MAX_TEX_UPSERT_EVENTS_PER_FRAME> rtex_upsert_q;
+    spsc_queue<rproxy_upsert_rgeom_event, MAX_GEOM_UPSERT_EVENTS_PER_FRAME> rgeom_upsert_q;
     spsc_queue<rproxy_upsert_rmaterial_event, MAX_MAT_UPSERT_EVENTS_PER_FRAME> rmat_upsert_q;
     spsc_queue<rproxy_destroy_event, MAX_DESTROY_EVENTS_PER_FRAME> rdestroy_q;
 };

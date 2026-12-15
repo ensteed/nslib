@@ -1,6 +1,7 @@
 #pragma once
 #include "asset_cache.h" // IWYU pragma: export
 #include "asset_macros.h"
+#include "render_ext.h"
 #include "../containers/array.h"
 #include "../render_defs.h"
 
@@ -29,11 +30,13 @@ struct shader
     rshader_handle rhndl;
 };
 
-DEFINE_ASSET_POOL_TYPE(shader);
+DEFINE_ASSET_POOL_TYPE(shader, renderer_asset_ext<rshader_handle>);
 
 void init_asset(shader *shdr);
-void release_ram_data(shader *shdr);
 void terminate_asset(shader *shdr);
+ASSET_DEFAULT_COPY(shader);
+
+void release_ram_data(shader *shdr);
 const char *load_shader(shader *shdr, const char *path);
 const char *get_shader_stage_str(shader_stage_type stype);
 

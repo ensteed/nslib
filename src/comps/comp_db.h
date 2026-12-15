@@ -55,26 +55,29 @@ inline void terminate_comp_db(comp_db *cdb)
     arr_terminate(&cdb->comp_tables);
 }
 
+// Required functions for custom comp/system types
+template<typename TableType, typename SysConfig>
+void init_comp_system(const TableType *tbl, typename TableType::SysType *sys, const SysConfig &sys_cfg) = delete;
+template<typename TableType>
+void terminate_comp_system(const TableType *tbl, typename TableType::SysType *sys) = delete;
+template<typename TableType>
+void comp_added(TableType *tbl, typename TableType::SysType *sys, idx_t comp_i) = delete;
+template<typename TableType>
+void comp_removed(TableType *tbl, typename TableType::SysType *sys, idx_t comp_i) = delete;
+template<typename T>
+void init_comp(T *, mem_arena *) = delete;
+template<typename T>
+void terminate_comp(T *) = delete;
+template<typename T>
+void copy_comp(T *, const T *) = delete;
+
 // NULL SYSTEM TYPE
 template<typename TableType>
 void init_comp_system(const TableType *, null_type *, const null_type &)
 {}
-
 template<typename TableType>
 void terminate_comp_system(const TableType *, null_type *)
 {}
-
-template<typename TableType, typename SysConfig>
-void init_comp_system(const TableType *tbl, typename TableType::SysType *sys, const SysConfig &sys_cfg) = delete;
-
-template<typename TableType>
-void terminate_comp_system(const TableType *tbl, typename TableType::SysType *sys) = delete;
-
-template<typename TableType>
-void comp_added(TableType *tbl, typename TableType::SysType *sys, idx_t comp_i) = delete;
-
-template<typename TableType>
-void comp_removed(TableType *tbl, typename TableType::SysType *sys, idx_t comp_i) = delete;
 
 template<typename T, typename SysData, typename SysConfig>
 void init_comp_tbl(comp_table<T, SysData> *tbl, const comp_table_cfg &cfg, const SysConfig &sys_cfg)
@@ -144,38 +147,44 @@ bool remove_comp_tbl(comp_db *cdb)
     return false;
 }
 
-// Per component construction hook - components that own containers give them an arena here. Mirrors
-// init_asset.
-template<typename T>
-void init_comp(T *, mem_arena *) = delete;
-
 template<typename T, typename SysData>
-idx_t add_comp(comp_table<T, SysData> *ctbl, ent_id entity, const T &copy = {})
+idx_t add_comp(comp_table<T, SysData> *ctbl, ent_id entity, const T *copy = nullptr)
 {
     idx_t cid = (idx_t)ctbl->entries.size;
     auto item = hmap_insert(&ctbl->entc_hm, entity, (sizet)cid);
     if (!item) {
         return INVALID_IDX;
     }
-    arr_push_back(&ctbl->entries, copy);
-    auto comp = &ctbl->entries[cid];
-    comp->entity = entity;
+
+    // The push back might reallocate ctbl->entries which would invalidate our copy ptr, so we need to see of copy is in
+    // this table and if so, get its index before and restore the pointer after
+    idx_t copy_ind = copy ? get_comp_ind(ctbl, *copy) : INVALID_IDX;
+    auto comp = arr_push_back(&ctbl->entries, T{});
+    if (copy_ind != INVALID_IDX) copy = &ctbl->entries[copy_ind];
+    
     // The component's owned containers come out of the same arena as the table that holds it
     init_comp(comp, ctbl->entries.arena);
+
+    // Assign after init - the owned containers already have the table arena, so they deep copy the source in to it
+    if (copy) copy_comp(comp, copy);
+
+    comp->entity = entity;
+    comp->step_updated = 0;
+    
     arr_resize(&ctbl->st.dirty, bitset_entry_count(ctbl->entries.size));
     comp_added(ctbl, &ctbl->sys, cid);
     return cid;
 }
 
 template<typename T, typename SysData>
-idx_t add_comp(comp_db *cdb, ent_id entity, const T &copy = {})
+idx_t add_comp(comp_db *cdb, ent_id entity, const T *copy = nullptr)
 {
     auto ctbl = get_comp_tbl<T, SysData>(cdb);
     return add_comp<T, SysData>(ctbl, entity, copy);
 }
 
 template<typename T, typename SysData>
-idx_t add_comp(entity *ent, const T &copy = {})
+idx_t add_comp(entity *ent, const T *copy = nullptr)
 {
     return add_comp<T, SysData>(ent->cdb, ent->id, copy);
 }
@@ -218,13 +227,14 @@ const T *get_comp(const comp_table<T, SysData> &ctbl, idx_t comp_idx)
 }
 
 template<typename T, typename SysData>
-sizet get_comp_ind(const comp_table<T, SysData> *ctbl, const T &comp)
+idx_t get_comp_ind(const comp_table<T, SysData> *ctbl, const T &comp)
 {
-    return ((&comp) - ctbl->entries.data);
+    sizet offset = ((&comp) - ctbl->entries.data);
+    return offset < ctbl->entries.size ? (idx_t)offset : INVALID_IDX;
 }
 
 template<typename T, typename SysData>
-sizet get_comp_ind(const comp_db &cdb, const T &comp)
+idx_t get_comp_ind(const comp_db &cdb, const T &comp)
 {
     return get_comp_ind(get_comp_tbl<T, SysData>(cdb), comp);
 }
@@ -237,19 +247,19 @@ bool remove_comp(comp_table<T, SysData> *ctbl, ent_id entity)
     auto fiter = hmap_find(&ctbl->entc_hm, entity);
     if (!fiter) return false;
     comp_removed(ctbl, &ctbl->sys, fiter->val);
-    if (arr_swap_remove(&ctbl->entries, fiter->val)) {
-        bitset_copy_clear(fiter->val, ctbl->entries.size, ctbl->st.dirty.data);
-        arr_resize(&ctbl->st.dirty, bitset_entry_count(ctbl->entries.size));
+    terminate_comp(&ctbl->entries[fiter->val]);
+    asrt(arr_swap_remove(&ctbl->entries, fiter->val));
 
-        // If we didn't just remove the last item, it means we swapped the last item into comp_i and so we need to
-        // update our entity map so that the swapped comp's entity points to its new comp_i.
-        if (fiter->val < ctbl->entries.size) {
-            hmap_set(&ctbl->entc_hm, ctbl->entries[fiter->val].entity, fiter->val);
-        }
-        hmap_erase(&ctbl->entc_hm, fiter);
-        return true;
+    bitset_copy_clear(fiter->val, ctbl->entries.size, ctbl->st.dirty.data);
+    arr_resize(&ctbl->st.dirty, bitset_entry_count(ctbl->entries.size));
+
+    // If we didn't just remove the last item, it means we swapped the last item into comp_i and so we need to
+    // update our entity map so that the swapped comp's entity points to its new comp_i.
+    if (fiter->val < ctbl->entries.size) {
+        hmap_set(&ctbl->entc_hm, ctbl->entries[fiter->val].entity, fiter->val);
     }
-    return false;
+    hmap_erase(&ctbl->entc_hm, fiter);
+    return true;
 }
 
 template<typename T, typename SysData>

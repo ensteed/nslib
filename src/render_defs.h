@@ -35,19 +35,19 @@ inline constexpr u8 MAX_MATERIAL_TEXTURE_COUNT = 8;
 inline constexpr u8 MAX_BP_RESOURCE_REQUIREMENT_COUNT = 8;
 // Max number of blueprint pass attachments supported
 inline constexpr u8 MAX_BP_PASS_SLOT_COUNT = 16;
-inline constexpr u32 MAX_TEX_TARGET_CREATE_EVENTS_PER_FRAME = 8;
-inline constexpr u32 MAX_BUF_TARGET_CREATE_EVENTS_PER_FRAME = 8;
-inline constexpr u32 MAX_SHDR_CREATE_EVENTS_PER_FRAME = 16;
-inline constexpr u32 MAX_TECH_CREATE_EVENTS_PER_FRAME = 16;
+inline constexpr u32 MAX_TEX_TARGET_UPSERT_EVENTS_PER_FRAME = 8;
+inline constexpr u32 MAX_BUF_TARGET_UPSERT_EVENTS_PER_FRAME = 8;
+inline constexpr u32 MAX_SHDR_UPSERT_EVENTS_PER_FRAME = 16;
+inline constexpr u32 MAX_TECH_UPSERT_EVENTS_PER_FRAME = 16;
 inline constexpr u32 MAX_MAT_UPSERT_EVENTS_PER_FRAME = 64;
-inline constexpr u32 MAX_TEX_CREATE_EVENTS_PER_FRAME = 128;
-inline constexpr u32 MAX_GEOM_CREATE_EVENTS_PER_FRAME = 128;
+inline constexpr u32 MAX_TEX_UPSERT_EVENTS_PER_FRAME = 128;
+inline constexpr u32 MAX_GEOM_UPSERT_EVENTS_PER_FRAME = 128;
 inline constexpr u32 MAX_DESTROY_EVENTS_PER_FRAME = 256;
-inline constexpr u32 MAX_CREATE_EVENTS_PER_FRAME = MAX_TEX_TARGET_CREATE_EVENTS_PER_FRAME + MAX_BUF_TARGET_CREATE_EVENTS_PER_FRAME +
-                                                   MAX_SHDR_CREATE_EVENTS_PER_FRAME + MAX_TECH_CREATE_EVENTS_PER_FRAME +
-                                                   MAX_MAT_UPSERT_EVENTS_PER_FRAME + MAX_TEX_CREATE_EVENTS_PER_FRAME +
-                                                   MAX_GEOM_CREATE_EVENTS_PER_FRAME + MAX_DESTROY_EVENTS_PER_FRAME;
-inline constexpr u32 MAX_UPLOADS_PER_FRAME = MAX_TEX_CREATE_EVENTS_PER_FRAME + MAX_GEOM_CREATE_EVENTS_PER_FRAME;
+inline constexpr u32 MAX_CREATE_EVENTS_PER_FRAME = MAX_TEX_TARGET_UPSERT_EVENTS_PER_FRAME + MAX_BUF_TARGET_UPSERT_EVENTS_PER_FRAME +
+                                                   MAX_SHDR_UPSERT_EVENTS_PER_FRAME + MAX_TECH_UPSERT_EVENTS_PER_FRAME +
+                                                   MAX_MAT_UPSERT_EVENTS_PER_FRAME + MAX_TEX_UPSERT_EVENTS_PER_FRAME +
+                                                   MAX_GEOM_UPSERT_EVENTS_PER_FRAME + MAX_DESTROY_EVENTS_PER_FRAME;
+inline constexpr u32 MAX_UPLOADS_PER_FRAME = MAX_TEX_UPSERT_EVENTS_PER_FRAME + MAX_GEOM_UPSERT_EVENTS_PER_FRAME;
 inline const u32 MAX_VIEWPORT_PASS_COUNT = 8;
 inline constexpr sizet MAX_MATERIAL_SSBO_USER_DATA_SIZE = 256;
 
@@ -101,6 +101,12 @@ struct registry_handle
     rtexture_pool_idx pool_idx{INVALID_IDX};
     slot_handle<T> hndl;
 };
+
+template<typename T>
+bool is_valid(const registry_handle<T> &h)
+{
+    return is_valid(h.hndl);
+}
 
 template<typename T>
 struct registry_ref

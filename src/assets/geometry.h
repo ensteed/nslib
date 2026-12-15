@@ -1,6 +1,7 @@
 #pragma once
 #include "asset_cache.h" // IWYU pragma: export
 #include "asset_macros.h"
+#include "render_ext.h"
 #include "../containers/array.h"
 #include "raster_defs.h"
 #include "../render_defs.h"
@@ -77,11 +78,13 @@ pup_func(geometry)
     pup_enum_member(geometry_topology, u8, topology);
 }
 
-DEFINE_ASSET_POOL_TYPE(geometry);
+DEFINE_ASSET_POOL_TYPE(geometry, renderer_asset_ext<rgeom_handle>);
 
 void init_asset(geometry *geom);
-void release_ram_data(geometry *geom);
 void terminate_asset(geometry *geom);
+ASSET_DEFAULT_COPY(geometry);
+
+void release_ram_data(geometry *geom);
 void make_unit_rect(geometry *geom);
 void make_unit_cube(geometry *geom);
 void make_unit_sphere(geometry *geom, u32 precision);

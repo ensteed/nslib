@@ -26,14 +26,14 @@ void init_asset_cache(asset_cache *cache, sizet overall_mem_budget, const mem_ar
 
 void process_default_asset_updates(asset_cache *cache)
 {
-    process_asset_updates<geometry>(cache);
-    process_asset_updates<texture>(cache);
-    process_asset_updates<material>(cache);
-    process_asset_updates<technique>(cache);
-    process_asset_updates<shader>(cache);
+    process_asset_updates(get_geometry_pool(cache));
+    process_asset_updates(get_texture_pool(cache));
+    process_asset_updates(get_material_pool(cache));
+    process_asset_updates(get_technique_pool(cache));
+    process_asset_updates(get_shader_pool(cache));
 }
 
-#define POOL_SIZE(type) sizeof(asset_pool<type>)
+#define POOL_SIZE(type) sizeof(type##_pool)
 constexpr sizet get_asset_pool_sizes()
 {
     return POOL_SIZE(geometry) + POOL_SIZE(texture) + POOL_SIZE(material) + POOL_SIZE(technique) + POOL_SIZE(shader);
@@ -54,8 +54,8 @@ intern sizet get_default_cache_budget(const sizet *mem_budgets)
     return ret;
 }
 
-#define CREATE_POOL(type) create_asset_pool<type>(cache, mem_budgets[type::type_id], item_budgets[type::type_id])
-#define DESTROY_POOL(type) destroy_asset_pool<type>(cache)
+#define CREATE_POOL(type) create_##type##_pool(cache, mem_budgets[type::type_id], item_budgets[type::type_id])
+#define DESTROY_POOL(type) destroy_##type##_pool(cache)
 
 void init_asset_cache_default_types(asset_cache *cache,
                                     const char *name,

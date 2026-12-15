@@ -433,11 +433,11 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
         "asset-cache",
         {.free_list = current_thread_free_list(), .frame_linear = current_thread_scratch_flinear(), .stack = current_thread_stack()});
 
-    auto geom_pool = get_asset_pool<geometry>(&app->cg);
-    auto tex_pool = get_asset_pool<texture>(&app->cg);
-    auto shdr_pool = get_asset_pool<shader>(&app->cg);
-    auto tech_pool = get_asset_pool<technique>(&app->cg);
-    auto mat_pool = get_asset_pool<material>(&app->cg);
+    auto geom_pool = get_geometry_pool(&app->cg);
+    auto tex_pool = get_texture_pool(&app->cg);
+    auto shdr_pool = get_shader_pool(&app->cg);
+    auto tech_pool = get_technique_pool(&app->cg);
+    auto mat_pool = get_material_pool(&app->cg);
 
     geometry *rect, *cube;
     create_geometry(geom_pool, &rect, &cube);
@@ -517,8 +517,8 @@ intern void simulate(platform_ctxt *ctxt, rdev_app_ctxt *app, f64 dt)
     static double update_tm = 0.0;
     static double render_tm = 0.0;
 
-    auto mat_cache = get_asset_pool<material>(&app->cg);
-    auto geom_cache = get_asset_pool<geometry>(&app->cg);
+    auto mat_cache = get_material_pool(&app->cg);
+    auto geom_cache = get_geometry_pool(&app->cg);
     for (sizet i = 0; i < tf_tbl->entries.size; ++i) {
         auto curtf = &tf_tbl->entries[i];
         if (curtf->entity != app->cam_id) {

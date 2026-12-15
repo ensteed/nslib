@@ -56,6 +56,13 @@ struct transform_ss_removal
     u32 step;
 };
 
+struct drawable_ss_removal
+{
+    rdrawable_handle rhndl;
+    u32 step;
+};
+
+
 struct sim_snapshot
 {
     mem_arena arena;
@@ -77,6 +84,9 @@ struct sim_snapshot
 
     transform_ss_removal *tf_removes;
     u32 tf_remove_count;
+
+    drawable_ss_removal *draw_removes;
+    u32 draw_remove_count;
 };
 
 struct platform_snapshot

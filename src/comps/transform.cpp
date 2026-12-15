@@ -1,7 +1,8 @@
 #include "../platform.h"
 #include "transform.h"
 
-namespace nslib {
+namespace nslib
+{
 void init_comp_system(const transform_tbl *tbl, transform_system *system, const null_type &)
 {
     arr_init(&system->render_dirty, tbl->entries.arena, bitset_entry_count(tbl->entries.capacity));
@@ -18,8 +19,6 @@ void comp_added(transform_tbl *tbl, transform_system *sys, idx_t comp_i)
 {
     arr_resize(&sys->render_dirty, bitset_entry_count(tbl->entries.size));
     mark_transform_dirty(tbl, comp_i);
-    tbl->entries[comp_i].rhndl = {};
-    tbl->entries[comp_i].step_updated = 0;
 }
 
 void comp_removed(transform_tbl *tbl, transform_system *sys, idx_t comp_i)
@@ -119,4 +118,4 @@ void update_world_transforms(transform_tbl *tbl)
     }
 }
 
-}
+} // namespace nslib
