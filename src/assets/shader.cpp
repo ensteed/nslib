@@ -52,7 +52,7 @@ void process_shader_updates(shader_pool *apool, technique_pool *tpool)
         u64 word = apool->dirty[di];
         while (word) {
             u32 bit = ctz(word);
-            u64 flag = make_flag(bit);
+            u64 flag = make_flag<u64>(bit);
             idx_t slot_i = (di << BITSET_SHIFT<u64>) + bit;
             mark_techniques_dirty(tpool, apool->assets.slots[slot_i].item.id);
             // Mark render update

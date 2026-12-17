@@ -53,7 +53,7 @@ void free_imgui_draw_data(ImDrawData *dd)
     IM_DELETE(dd);
 }
 
-intern const u32 FRESH_BIT = make_flag(2);
+intern const u32 FRESH_BIT = make_flag<u32>(2);
 
 intern const sim_snapshot *get_sim_read_slot(render_thread *rt)
 {

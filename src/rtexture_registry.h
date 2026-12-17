@@ -22,7 +22,7 @@ struct rtexture_registry
 enum rtexture_flag
 {
     RTEXTURE_FLAG_NONE = 0,
-    RTEXTURE_FLAG_CUBEMAP = make_flag(0),
+    RTEXTURE_FLAG_CUBEMAP = make_flag<u32>(0),
 };
 using rtexture_flags = u32;
 
@@ -44,6 +44,8 @@ struct rtexture_pool_cfg
 struct rtexture_regisitry_cfg
 {
     mem_arena *persist_fl;
+    // Backs the slot allocator half of each pool's slot pool - whoever reserves/frees slots owns it
+    mem_arena *slot_alloc_fl;
     mem_arena *scratch_stack;
     u32 pool_count;
     const rtexture_pool_cfg *cfgs;

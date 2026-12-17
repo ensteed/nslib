@@ -49,4 +49,20 @@ void asset_destroyed(PoolType *pt, renderer_asset_ext<HandleType> *ext, const sl
     if (is_valid(ast->rhndl)) arr_emplace_back(&ext->removed, ast->rhndl);
 }
 
+template<typename T, typename Ext>
+void process_render_asset_updates(asset_pool<T, Ext> *apool)
+{
+    for (u32 di = 0; di < apool->dirty.size; ++di) {
+        u64 word = apool->dirty[di];
+        while (word) {
+            u32 bit = ctz(word);
+            auto flag = make_flag<u64>(bit);
+            // Mark render update
+            set_flags(apool->ext.render_dirty[di], flag);
+            unset_flags(word, flag);
+        }
+        apool->dirty[di] = word;
+    }
+}
+
 } // namespace nslib

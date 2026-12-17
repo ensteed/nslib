@@ -29,6 +29,7 @@ b8 init_rtexture_registry(rtexture_registry *reg, const rtexture_regisitry_cfg &
         vkr_texture_pool_cfg dst{};
         dst.tmeta = cfg.cfgs[i].tmeta;
         dst.persist_fl = cfg.persist_fl;
+        dst.slot_alloc_fl = cfg.slot_alloc_fl;
         dst.scratch_stack = cfg.scratch_stack;
         dst.image_usage = {VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT};
         dst.pool_name = cfg.cfgs[i].pool_name;

@@ -15,26 +15,27 @@ namespace nslib
 {
 
 // The parts of technique pass state that can be overwritten by a material
-enum rdraw_state_override_flag
+enum rdraw_state_override_flag : u8
 {
     RDRAW_STATE_OVERRIDE_FLAG_NONE = 0,
-    RDRAW_STATE_OVERRIDE_FLAG_CULLING = make_flag(0),
-    RDRAW_STATE_OVERRIDE_FLAG_STENCIL_TEST = make_flag(1),
-    RDRAW_STATE_OVERRIDE_FLAG_STENCIL_OP_FRONT = make_flag(2),
-    RDRAW_STATE_OVERRIDE_FLAG_STENCIL_OP_BACK = make_flag(3),
-    RDRAW_STATE_OVERRIDE_FLAG_BLEND_CONSTANTS = make_flag(4),
-    RDRAW_STATE_OVERRIDE_FLAG_DEPTH_BIAS = make_flag(5),
+    RDRAW_STATE_OVERRIDE_FLAG_CULLING = make_flag<u8>(0),
+    RDRAW_STATE_OVERRIDE_FLAG_STENCIL_TEST = make_flag<u8>(1),
+    RDRAW_STATE_OVERRIDE_FLAG_STENCIL_OP_FRONT = make_flag<u8>(2),
+    RDRAW_STATE_OVERRIDE_FLAG_STENCIL_OP_BACK = make_flag<u8>(3),
+    RDRAW_STATE_OVERRIDE_FLAG_BLEND_CONSTANTS = make_flag<u8>(4),
+    RDRAW_STATE_OVERRIDE_FLAG_DEPTH_BIAS = make_flag<u8>(5),
     RDRAW_STATE_OVERRIDE_FLAG_ALL =
         (RDRAW_STATE_OVERRIDE_FLAG_CULLING | RDRAW_STATE_OVERRIDE_FLAG_STENCIL_TEST | RDRAW_STATE_OVERRIDE_FLAG_STENCIL_OP_FRONT |
          RDRAW_STATE_OVERRIDE_FLAG_STENCIL_OP_BACK | RDRAW_STATE_OVERRIDE_FLAG_BLEND_CONSTANTS | RDRAW_STATE_OVERRIDE_FLAG_DEPTH_BIAS),
 };
 using rdraw_state_override_flags = u8;
 
-enum renderer_flags
+enum renderer_flag : u32
 {
     RENDERER_FLAG_NONE = 0,
-    RENDERER_FLAG_WINDOW_RESIZED = make_flag(0),
+    RENDERER_FLAG_WINDOW_RESIZED = make_flag<u32>(0),
 };
+using renderer_flags = u32;
 
 template<typename T>
 struct gpu_resource_entry
@@ -628,7 +629,7 @@ struct global_descriptor_info
 };
 
 template<class T>
-struct active_set_pool
+struct ssbo_set_pool
 {
     // Slots
     slot_pool<T> items;
@@ -640,14 +641,39 @@ struct active_set_pool
     u8 *ssbo_user_data;
 };
 
+template<class T>
+struct active_set_pool
+{
+    // Slots
+    slot_pool<T> items;
+    // Each bit represents a single slot
+    array<u64> active;
+};
+
+template<typename T>
+T *place_slot(active_set_pool<T> *aspool, slot_handle<T> hndl, const T &item = {})
+{
+    T *result = place_slot(&aspool->items, hndl, item);
+    if (result) bitset_set_bit(hndl.sid.si, aspool->active.data);
+    return result;
+}
+
+template<typename T>
+bool clear_slot(active_set_pool<T> *aspool, slot_handle<T> hndl)
+{
+    bool result = clear_slot(&aspool->items, hndl);
+    if (result) bitset_clear_bit(hndl.sid.si, aspool->active.data);
+    return result;
+}
+
 using rshader_pool = slot_pool<rshader_info>;
 using rmaterial_pool = slot_pool<rmaterial_info>;
 using rtechnique_pool = slot_pool<rtechnique_info>;
-using rmaterial_active_set_pool = active_set_pool<rmaterial_info>;
+using rmaterial_ssbo_set_pool = ssbo_set_pool<rmaterial_info>;
 using rgeometry_pool = slot_pool<rgeom_info>;
-using rdrawable_pool = slot_pool<rdrawable>;
+using rdrawable_active_set_pool = active_set_pool<rdrawable>;
 using rtransform_pool = slot_pool<rtransform>;
-using rtransform_active_set_pool = active_set_pool<rtransform>;
+using rtransform_ssbo_set_pool = ssbo_set_pool<rtransform>;
 
 struct rproxy_upsert_rtexture_target_event
 {
@@ -852,20 +878,24 @@ struct rproxy_items
     // assets
     rshader_pool shaders;
     rtechnique_pool techniques;
-    rmaterial_active_set_pool materials;
+    rmaterial_ssbo_set_pool materials;
     rgeometry_pool geometry;
     rtexture_registry textures;
     rresource_target_registry rtargets{};
     // comps
-    rdrawable_pool drawables;
-    rtransform_active_set_pool transforms;
+    rdrawable_active_set_pool drawables;
+    rtransform_ssbo_set_pool transforms;
 };
 
 struct renderer
 {
     // Owned vulkan context and mem arenas used only for vulkan stuff
     vkr_context vk{};
+    // This is used for platform thread state (stuff from sim side) within the renderer - set directly from upstream
+    mem_arena *pf_arena;
+    // Renderer owned arenas
     mem_arena_group arenas;
+    
     // Manifest get's its own special linear arena because it has to be sized according to our max instance draw count etc
     mem_arena manifest_flinear;
 
@@ -910,8 +940,15 @@ struct renderer
 
     // Stored on reset render frame - used in subsequent frame calls to get the current frame
     u32 finished_frames{0};
+
+    // Track time between render frames
     profile_timepoints pt{};
-    u32 flags;
+
+    // Manifest maximum counts statically initialized at startup. These should be adjusted per game to what they require
+    manifest_max_counts mmax;
+
+    // Any flags
+    renderer_flags flags;
     svec2 window_pixel_size;
 
     // We use this as a debounce. We set the deadline to now + WINDOW_RESIZE_DEBOUNCE_NS and won't do another resize
@@ -973,7 +1010,7 @@ struct rproxy_asset_max_counts
 struct renderer_cfg
 {
     void *win_hndl;
-    mem_arena *upsream;
+    mem_arena *platform;
     sizet thread_count{1};
     mem_arena_group_sizes arena_sizes;
     rpipeline_layout_cfg desc;
@@ -988,10 +1025,8 @@ struct renderer_cfg
 
 constexpr sizet calculate_render_job_needed_capacity(u32 draw_call_count, sizet draw_ssbo_block_size)
 {
-    // draw call data + sorted index + tmp sorted index, alloc headers for these 3 allocations plus the actual SSBO data and allocation
-    // header for each draw call
-    sizet ssbo_block_alloc_sz = sizeof(alloc_header) + draw_ssbo_block_size;
-    return draw_call_count * (sizeof(mdraw_call) + sizeof(u32) * 2 + ssbo_block_alloc_sz) + sizeof(alloc_header) * 3;
+    // draw call data + sorted index + instanced index for each draw call plus alloc headers and alignment padding for these 3 array allocs
+    return draw_call_count * (sizeof(mdraw_call) + sizeof(idx_t) + sizeof(idx_t)) + (sizeof(alloc_header) + SIMD_MIN_ALIGNMENT) * 3;
 }
 
 constexpr sizet calculate_manifest_approximate_needed_capacity(const manifest_max_counts &max_counts, sizet draw_ssbo_block_sz)
@@ -1060,7 +1095,7 @@ bool destroy_rdrawable(renderer *rndr, const rdrawable_handle &hndl);
 bool destroy_rtransform(renderer *rndr, const rtransform_handle &hndl);
 
 template<typename T>
-void *get_ssbo_user_data_block(active_set_pool<T> *aset, idx_t slot, sizet user_data_sz)
+void *get_ssbo_user_data_block(ssbo_set_pool<T> *aset, idx_t slot, sizet user_data_sz)
 {
     return aset->ssbo_user_data ? &aset->ssbo_user_data[slot * user_data_sz] : nullptr;
 }

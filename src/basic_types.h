@@ -18,9 +18,6 @@
 
 #define set_flag_from_bool(bitmask, flag, boolval) ((boolval) ? set_flags(bitmask, flag) : unset_flags(bitmask, flag))
 
-// Zero base
-#define make_flag(bit) (1 << bit)
-
 #define ARR_SIZE(x) (sizeof(x) / sizeof((x)[0]))
 
 #define intern static
@@ -96,6 +93,9 @@ struct mem_arena_group_sizes
     sizet stack{100 * MB_SIZE};
     sizet scratch_flinear{100 * MB_SIZE};
 };
+
+// Zero base
+template<class T> constexpr T make_flag(u32 bit) { return T(1) << bit; }
 
 using idx_t = u32;
 using key_t = u64;

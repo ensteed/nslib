@@ -262,17 +262,19 @@ intern void terminate_frame_contexts(renderer *rndr)
     arr_clear(&rndr->fifs);
 }
 
-intern void init_resource_target_registry(rresource_target_registry *reg, mem_arena_group *arenas)
+intern void init_resource_target_registry(rresource_target_registry *reg, mem_arena *pf_arena, mem_arena_group *rndr_arenas)
 {
     ilog("Initializing render memory");
-    init_slot_pool(&reg->textures, MAX_TEXTURE_TARGET_COUNT, &arenas->free_list);
-    init_slot_pool(&reg->buffers, MAX_BUFFER_TARGET_COUNT, &arenas->free_list);
+    init_slot_pool(&reg->textures, MAX_TEXTURE_TARGET_COUNT, &rndr_arenas->free_list, pf_arena);
+    init_slot_pool(&reg->buffers, MAX_BUFFER_TARGET_COUNT, &rndr_arenas->free_list, pf_arena);
+    
     // Load factor is .75 so two times size should make so table is never rehashed and still performant
-    hmap_init(&reg->texture_id_map, &arenas->free_list, MAX_TEXTURE_TARGET_COUNT * 2);
-    hmap_init(&reg->buffer_id_map, &arenas->free_list, MAX_BUFFER_TARGET_COUNT * 2);
+    // These are owned by the sim/platform thread
+    hmap_init(&reg->texture_id_map, pf_arena, MAX_TEXTURE_TARGET_COUNT * 2);
+    hmap_init(&reg->buffer_id_map, pf_arena, MAX_BUFFER_TARGET_COUNT * 2);
 
     // We reserve the first render texture target as the swapchain image - and update the current fif texture to
-    // reference the swapchain image at the start of every frame once we acquire it
+    // reference the swapchain image at the start of every frame once we acquire it.
     auto swapchain = acquire_slot(&reg->textures);
     strcpy(swapchain.item->name, "swapchain");
     auto swap_id = make_rid("swapchain");
@@ -426,20 +428,20 @@ intern sizet set_ssbo_meta_from_config(ssbo_meta<T> *meta, u32 count, const ssbo
 };
 
 template<typename T>
-intern void init_active_set_pool(active_set_pool<T> *as, sizet capacity, sizet user_data_sz, mem_arena *arena)
+intern void init_ssbo_set_pool(ssbo_set_pool<T> *as, sizet capacity, sizet user_data_sz, mem_arena *pf_arena, mem_arena *rndr_arena)
 {
-    init_slot_pool(&as->items, capacity, arena);
-    arr_init(&as->dirty, arena, bitset_entry_count(capacity));
+    init_slot_pool(&as->items, capacity, rndr_arena, pf_arena);
+    arr_init(&as->dirty, rndr_arena, bitset_entry_count(capacity));
     arr_resize(&as->dirty, as->dirty.capacity);
     for (u32 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
-        arr_init(&as->settle[i], arena, bitset_entry_count(capacity));
+        arr_init(&as->settle[i], rndr_arena, bitset_entry_count(capacity));
         arr_resize(&as->settle[i], as->settle[i].capacity);
     }
-    as->ssbo_user_data = mem_alloc<u8>(arena, capacity * user_data_sz);
+    as->ssbo_user_data = mem_alloc<u8>(rndr_arena, capacity * user_data_sz);
 }
 
 template<typename T>
-intern void terminate_active_set_pool(active_set_pool<T> *as)
+intern void terminate_ssbo_set_pool(ssbo_set_pool<T> *as)
 {
     auto ar = as->dirty.arena;
     terminate_slot_pool(&as->items);
@@ -450,9 +452,23 @@ intern void terminate_active_set_pool(active_set_pool<T> *as)
     mem_free(as->ssbo_user_data, ar);
 }
 
+template<typename T>
+intern void init_active_set_pool(active_set_pool<T> *as, sizet capacity, mem_arena *pf_arena, mem_arena *rndr_arena)
+{
+    init_slot_pool(&as->items, capacity, rndr_arena, pf_arena);
+    arr_init(&as->active, rndr_arena, bitset_entry_count(capacity));
+    arr_resize(&as->active, as->active.capacity);
+}
+
+template<typename T>
+intern void terminate_active_set_pool(active_set_pool<T> *as)
+{
+    terminate_slot_pool(&as->items);
+    arr_terminate(&as->active);
+}
+
 intern b8 init_global_descriptor_info(renderer *rndr,
                                       const rpipeline_layout_cfg &dip,
-                                      const manifest_max_counts &mc,
                                       const rproxy_asset_max_counts &ac)
 {
     ilog("Initializing global descriptor info");
@@ -505,7 +521,7 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     // Create Draw SSBO //
     //////////////////////
     // Max draw calls among all render jobs
-    u32 total_max_dcs = mc.render_jobs * mc.draw_calls_per_job;
+    u32 total_max_dcs = rndr->mmax.render_jobs * rndr->mmax.draw_calls_per_job;
     sizet draw_buf_fif_sz = draw_ssbo_block_sz * total_max_dcs;
     rndr->desc_info.draw_ssbo.block_size = draw_ssbo_block_sz;
     rndr->desc_info.draw_ssbo.fif_block_count = total_max_dcs;
@@ -520,7 +536,7 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     //////////////////////
     // Create View SSBO //
     //////////////////////
-    sizet view_buf_fif_sz = set_ssbo_meta_from_config(&rndr->desc_info.view_ssbo, mc.views, dip.view);
+    sizet view_buf_fif_sz = set_ssbo_meta_from_config(&rndr->desc_info.view_ssbo, rndr->mmax.views, dip.view);
     b_cfg.buffer_size = view_buf_fif_sz * MAX_FRAMES_IN_FLIGHT;
     b_cfg.vma_alloc_name = "view_ssbo";
     result = vkr_init_buffer(&rndr->desc_info.view_ssbo.d.buffer, b_cfg);
@@ -532,7 +548,7 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     //////////////////////
     // Create Pass SSBO //
     //////////////////////
-    sizet pass_buf_fif_sz = set_ssbo_meta_from_config(&rndr->desc_info.pass_ssbo, mc.passes, dip.pass);
+    sizet pass_buf_fif_sz = set_ssbo_meta_from_config(&rndr->desc_info.pass_ssbo, rndr->mmax.passes, dip.pass);
     b_cfg.buffer_size = pass_buf_fif_sz * MAX_FRAMES_IN_FLIGHT;
     b_cfg.vma_alloc_name = "pass_ssbo";
     result = vkr_init_buffer(&rndr->desc_info.pass_ssbo.d.buffer, b_cfg);
@@ -806,23 +822,24 @@ intern void terminate_rtechnique(rtechnique_info *info)
     *info = {};
 }
 
-intern void init_rproxy_items(rproxy_items *pitems, const renderer_cfg &rcfg, mem_arena_group *arenas, vkr_context *vk)
+intern void init_rproxy_items(rproxy_items *pitems, const renderer_cfg &rcfg, mem_arena *pf_arena, mem_arena_group *rndr_arenas, vkr_context *vk)
 {
-    init_slot_pool(&pitems->shaders, rcfg.acounts.shaders, &arenas->free_list);
-    init_slot_pool(&pitems->techniques, rcfg.acounts.techniques, &arenas->free_list);
-    init_active_set_pool(&pitems->materials, rcfg.acounts.materials, rcfg.desc.material.user_data_sz, &arenas->free_list);
-    init_slot_pool(&pitems->geometry, rcfg.acounts.geometries, &arenas->free_list);
-    init_slot_pool(&pitems->drawables, rcfg.acounts.drawables, &arenas->free_list);
-    init_active_set_pool(&pitems->transforms, rcfg.acounts.transforms, rcfg.desc.transform.user_data_sz, &arenas->free_list);
+    init_slot_pool(&pitems->shaders, rcfg.acounts.shaders, &rndr_arenas->free_list, pf_arena);
+    init_slot_pool(&pitems->techniques, rcfg.acounts.techniques, &rndr_arenas->free_list, pf_arena);
+    init_ssbo_set_pool(&pitems->materials, rcfg.acounts.materials, rcfg.desc.material.user_data_sz, pf_arena, &rndr_arenas->free_list);
+    init_slot_pool(&pitems->geometry, rcfg.acounts.geometries, &rndr_arenas->free_list, pf_arena);
+    init_active_set_pool(&pitems->drawables, rcfg.acounts.drawables, pf_arena, &rndr_arenas->free_list);
+    init_ssbo_set_pool(&pitems->transforms, rcfg.acounts.transforms, rcfg.desc.transform.user_data_sz, pf_arena, &rndr_arenas->free_list);
     rtexture_regisitry_cfg cfg{
-        .persist_fl = &arenas->free_list,
-        .scratch_stack = &arenas->stack,
+        .persist_fl = &rndr_arenas->free_list,
+        .slot_alloc_fl = pf_arena,
+        .scratch_stack = &rndr_arenas->stack,
         .pool_count = rcfg.texture_pool_count,
         .cfgs = rcfg.texture_pool_cfgs,
         .vk = vk,
     };
     init_rtexture_registry(&pitems->textures, cfg);
-    init_resource_target_registry(&pitems->rtargets, arenas);
+    init_resource_target_registry(&pitems->rtargets, pf_arena, rndr_arenas);
 }
 
 intern void terminate_rproxy_items(rproxy_items *pitems, vkr_context *vk)
@@ -836,7 +853,7 @@ intern void terminate_rproxy_items(rproxy_items *pitems, vkr_context *vk)
          get_slot_used_count(pitems->shaders),
          get_slot_used_count(pitems->rtargets.buffers),
          get_slot_used_count(pitems->rtargets.textures),
-         get_slot_used_count(pitems->drawables),
+         get_slot_used_count(pitems->drawables.items),
          get_slot_used_count(pitems->transforms.items));
 
     // Texture and buffer targets
@@ -852,7 +869,7 @@ intern void terminate_rproxy_items(rproxy_items *pitems, vkr_context *vk)
     terminate_rtexture_registry(&pitems->textures);
 
     // Materials
-    terminate_active_set_pool(&pitems->materials);
+    terminate_ssbo_set_pool(&pitems->materials);
 
     // Techniques
     for (auto iter = slot_pool_begin(&pitems->techniques); is_valid(iter); iter = slot_pool_next(&pitems->techniques, iter)) {
@@ -867,10 +884,10 @@ intern void terminate_rproxy_items(rproxy_items *pitems, vkr_context *vk)
     terminate_slot_pool(&pitems->shaders);
 
     // Drawables
-    terminate_slot_pool(&pitems->drawables);
+    terminate_active_set_pool(&pitems->drawables);
 
     // Transforms
-    terminate_active_set_pool(&pitems->transforms);
+    terminate_ssbo_set_pool(&pitems->transforms);
 }
 
 intern void handle_window_resize(renderer *rndr)
@@ -1831,7 +1848,8 @@ void push_geometry_attribute(vert_stream_desc *stream, const vert_attrib_desc &a
     stream->attribs[ind] = att_desc;
 }
 
-void terminate_pending_uploads(renderer *rndr) {
+void terminate_pending_uploads(renderer *rndr)
+{
     for (u32 ti = 0; ti < RUPLOAD_OP_TYPE_COUNT; ++ti) {
         auto cur_list = &rndr->pending_uploads[ti];
         for (sizet i = 0; i < cur_list->size; ++i) {
@@ -2102,7 +2120,7 @@ rmaterial_handle upsert_rmaterial(renderer *rndr, const rmaterial_desc &md)
 
 rdrawable_handle create_rdrawable(renderer *rndr)
 {
-    auto hndl = reserve_slot(&rndr->pitems.drawables);
+    auto hndl = reserve_slot(&rndr->pitems.drawables.items);
     if (!is_valid(hndl)) {
         wlog("No more slots left for retained drawables");
         return {};
@@ -2280,8 +2298,7 @@ bool destroy_rmaterial(renderer *rndr, const rmaterial_handle &hndl)
 
 bool destroy_rdrawable(renderer *rndr, const rdrawable_handle &hndl)
 {
-    // TODO Handle with snapshot inclusion
-    return free_slot(&rndr->pitems.drawables, hndl);
+    return free_slot(&rndr->pitems.drawables.items, hndl);
 }
 
 bool destroy_rtransform(renderer *rndr, const rtransform_handle &hndl)
@@ -2306,7 +2323,7 @@ void init_imgui(renderer *rndr, const rbp_pass &pass, void *window)
     auto dev = &rndr->vk.inst.device;
     init_mutex(&IMGUI_MEM_MUTEX);
     // 263 KB seems to be about the min required - we'll give it a MB
-    init_free_list_arena(&rndr->imgui.fl, MB_SIZE, &rndr->arenas.free_list, "imgui");
+    init_free_list_arena(&rndr->imgui.fl, MB_SIZE, rndr->pf_arena, "imgui");
 
     // Use the main forward pass for imgui.. this might only change if we use deferred shading.. but i think the imgui
     // created pipeling only requires a color attachment
@@ -2388,10 +2405,14 @@ void terminate_imgui(renderer *rndr)
 
 bool init_renderer(renderer *rndr, const renderer_cfg &p)
 {
-    asrt(p.upsream->alloc_type != mem_alloc_type::POOL); // Cannot use pool arena here
-    init_mem_arena_group(&rndr->arenas, p.arena_sizes, p.upsream, "rndr");
+    asrt(p.platform->alloc_type != mem_alloc_type::POOL); // Cannot use pool arena here
+    rndr->mmax = p.mcounts;
+    rndr->pf_arena = p.platform;
+    
+    // Carve out renderer arena amounts before render thread starts from the platform arena
+    init_mem_arena_group(&rndr->arenas, p.arena_sizes, rndr->pf_arena, "rndr");
     init_linear_arena(
-        &rndr->manifest_flinear, calculate_manifest_approximate_needed_capacity(p.mcounts, sizeof(mdraw_ssbo_data)), p.upsream, "rmanifest");
+        &rndr->manifest_flinear, calculate_manifest_approximate_needed_capacity(rndr->mmax, sizeof(mdraw_ssbo_data)), rndr->pf_arena, "rmanifest");
 
     vkr_arenas_cfg g_cfg = {.persistant_sz = 200 * MB_SIZE, .command_sz = 2 * MB_SIZE};
     vkr_arenas_cfg per_fift_cfg = {.persistant_sz = 10 * MB_SIZE, .command_sz = 2 * MB_SIZE};
@@ -2430,7 +2451,7 @@ bool init_renderer(renderer *rndr, const renderer_cfg &p)
     init_geometry_stream_groups(rndr);
 
     // Render resources
-    init_rproxy_items(&rndr->pitems, p, &rndr->arenas, &rndr->vk);
+    init_rproxy_items(&rndr->pitems, p, rndr->pf_arena, &rndr->arenas, &rndr->vk);
 
     // Create transient command pool
     result = vkr_init_cmd_pool(&rndr->transient_pool,
@@ -2446,7 +2467,7 @@ bool init_renderer(renderer *rndr, const renderer_cfg &p)
     if (!init_global_samplers(rndr)) return false;
 
     // Descriptor set layouts
-    if (!init_global_descriptor_info(rndr, p.desc, p.mcounts, p.acounts)) return false;
+    if (!init_global_descriptor_info(rndr, p.desc, p.acounts)) return false;
 
     // Copy timer so it starts the same as platform thread timer
     rndr->pt = *p.pform_timer;
@@ -2455,8 +2476,65 @@ bool init_renderer(renderer *rndr, const renderer_cfg &p)
     return true;
 }
 
-intern void terminate_rproxy_event_qs(renderer *rndr) {
-    
+// Every event type needs an overload here, even if it owns nothing - there is deliberately no catch all template so
+// that adding a new event type without deciding what it owns fails to compile
+intern void terminate_rproxy_event(renderer *, u8 *)
+{}
+
+intern void terminate_rproxy_event(renderer *, rproxy_upsert_rtexture_target_event *)
+{}
+
+intern void terminate_rproxy_event(renderer *, rproxy_upsert_rbuffer_target_event *)
+{}
+
+intern void terminate_rproxy_event(renderer *, rproxy_upsert_rtechnique_event *)
+{}
+
+intern void terminate_rproxy_event(renderer *, rproxy_upsert_rmaterial_event *)
+{}
+
+intern void terminate_rproxy_event(renderer *, rproxy_destroy_event *)
+{}
+
+intern void terminate_rproxy_event(renderer *rndr, rproxy_upsert_rshader_event *ev)
+{
+    for (u8 ssi = 0; ssi < RSHADER_STAGE_TYPE_COUNT; ++ssi) {
+        vkr_terminate_shader_module(ev->stages[ssi].sm, &rndr->vk);
+    }
+}
+
+intern void terminate_rproxy_event(renderer *rndr, rproxy_upsert_rtexture_event *ev)
+{
+    vkr_terminate_buffer(&ev->staging_buf, &rndr->vk);
+}
+
+intern void terminate_rproxy_event(renderer *rndr, rproxy_upsert_rgeom_event *ev)
+{
+    for (sizet i = 0; i < ev->staging_bufs.size; ++i) {
+        vkr_terminate_buffer(&ev->staging_bufs[i], &rndr->vk);
+    }
+}
+
+template<typename ProxyEvType, sizet N>
+intern void terminate_rproxy_queue(renderer *rndr, spsc_queue<ProxyEvType, N> *queue)
+{
+    ProxyEvType ev{};
+    while (spsc_pop(queue, &ev)) {
+        terminate_rproxy_event(rndr, &ev);
+    }
+}
+
+intern void terminate_rproxy_event_qs(renderer *rndr)
+{
+    terminate_rproxy_queue(rndr, &rndr->proxy_events.frame_ops);
+    terminate_rproxy_queue(rndr, &rndr->proxy_events.rtex_target_upsert_q);
+    terminate_rproxy_queue(rndr, &rndr->proxy_events.rbuf_target_upsert_q);
+    terminate_rproxy_queue(rndr, &rndr->proxy_events.rshdr_upsert_q);
+    terminate_rproxy_queue(rndr, &rndr->proxy_events.rtech_upsert_q);
+    terminate_rproxy_queue(rndr, &rndr->proxy_events.rtex_upsert_q);
+    terminate_rproxy_queue(rndr, &rndr->proxy_events.rgeom_upsert_q);
+    terminate_rproxy_queue(rndr, &rndr->proxy_events.rmat_upsert_q);
+    terminate_rproxy_queue(rndr, &rndr->proxy_events.rdestroy_q);
 }
 
 void terminate_renderer(renderer *rndr)
@@ -2473,6 +2551,7 @@ void terminate_renderer(renderer *rndr)
     // Basically just remove all staging buffers
     terminate_pending_uploads(rndr);
 
+    // Any events that posted on last frame that haven't been processed yet
     terminate_rproxy_event_qs(rndr);
 
     // Anything still waiting on a fence is safe to free now that the device is idle - must come before the geometry

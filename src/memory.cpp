@@ -553,7 +553,7 @@ void init_arena(mem_arena *arena, sizet total_size, mem_alloc_type mtype, mem_ar
     arena->upstream_allocator = upstream;
     strncpy(arena->name, name, SMALL_STR_LEN - 1);
 
-    bool do_log = !test_flags(arena->flags, make_flag(MEM_ARENA_DISABLE_INIT_LOG_BIT));
+    bool do_log = !test_flags(arena->flags, make_flag<u32>(MEM_ARENA_DISABLE_INIT_LOG_BIT));
     if (do_log) {
         ilog("Initializing %s (%s) arena from %s (%s) upstream with %lu available",
              name,
@@ -668,7 +668,7 @@ intern void dump_free_list_leaks(mem_arena *arena)
 
 void terminate_arena(mem_arena *arena)
 {
-    bool do_log = !test_flags(arena->flags, make_flag(MEM_ARENA_DISABLE_TERMINATE_LOG_BIT));
+    bool do_log = !test_flags(arena->flags, make_flag<u32>(MEM_ARENA_DISABLE_TERMINATE_LOG_BIT));
     if (do_log) {
         ilog("Terminating %s (%s) arena from %s (%s) upstream with %lu used of %lu allocated and %lu peak",
              arena->name,

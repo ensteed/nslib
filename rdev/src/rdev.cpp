@@ -96,7 +96,7 @@ const manifest_max_counts MANIFEST_MAX_COUNTS{
     .passes = 10,
     .views = 10,
     .render_jobs = 10,
-    .draw_calls_per_job = MAX_INSTANCES,
+    .draw_calls_per_job = MAX_INSTANCES*8,
     .texture_targets = 10,
     .buffer_targets = 10,
 };
@@ -385,7 +385,7 @@ intern void create_materials(material_pool *mat_pool, technique *tech, texture_p
 {
     material_item_ref default_mat = create_asset(mat_pool, "default");
     default_mat.item->col = {1, 0, 0, 1};
-    default_mat.item->flags |= make_flag(MATERIAL_USE_COLOR_BIT);
+    default_mat.item->flags |= make_flag<u64>(MATERIAL_USE_COLOR_BIT);
     // Disable all culling
     default_mat.item->overrides.rmask = 0;
     default_mat.item->override_mask |= RASTER_OVERRIDE_STATE_CULLING;
@@ -447,7 +447,7 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
 
     renderer_cfg p{RNDR_CFG};
     p.win_hndl = ctxt->win_hndl;
-    p.upsream = &ctxt->arenas.free_list;
+    p.platform = &ctxt->arenas.free_list;
     p.pform_timer = &ctxt->time_pts;
     if (!init_renderer(&app->rndr, p)) return false;
 

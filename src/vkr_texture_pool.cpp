@@ -201,6 +201,7 @@ b8 vkr_init_texture_pool(vkr_texture_pool *pool, const vkr_texture_pool_cfg &cfg
     asrt(pool);
     asrt(cfg.vk);
     asrt(cfg.persist_fl);
+    asrt(cfg.slot_alloc_fl);
     asrt(cfg.slot_count != 0);
     asrt(cfg.tmeta.dims != uvec2{0u});
     asrt(cfg.tmeta.fmt != RFMT_INVALID);
@@ -219,7 +220,7 @@ b8 vkr_init_texture_pool(vkr_texture_pool *pool, const vkr_texture_pool_cfg &cfg
          cfg.slot_count,
          cfg.tmeta.mip_levels);
 
-    init_slot_pool(&pool->tpool, cfg.slot_count, cfg.persist_fl);
+    init_slot_pool(&pool->tpool, cfg.slot_count, cfg.persist_fl, cfg.slot_alloc_fl);
     bool is_cubemap = test_flags(cfg.tmeta.flags, RTEXTURE_FLAG_CUBEMAP);
     vkr_image_cfg img_cfg{};
     img_cfg.dims = {cfg.tmeta.dims.x, cfg.tmeta.dims.y, 1};

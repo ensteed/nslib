@@ -20,6 +20,8 @@ struct vkr_texture_pool_cfg
     VkImageUsageFlags image_usage{VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT};
     const char *pool_name{nullptr};
     mem_arena *persist_fl{nullptr};
+    // Backs the slot allocator half of the pool's slot pool - whoever reserves/frees slots owns it
+    mem_arena *slot_alloc_fl{nullptr};
     mem_arena *scratch_stack{nullptr};
     vkr_context *vk;
 };

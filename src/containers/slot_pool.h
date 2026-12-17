@@ -37,14 +37,22 @@ struct slot_pool
     slot_allocator alloc{};
 };
 
+// This is for when one thread should own the slots and another thread the allocator - give the different arena for each thread.
+template<typename T>
+void init_slot_pool(slot_pool<T> *pool, u32 elements, mem_arena *slots_arena, mem_arena *slot_alloc_arena)
+{
+    arr_init(&pool->slots, slots_arena, elements);
+    // Size to capacity now so slots.size never changes again. Value init leaves every gen_id at 0.
+    arr_resize(&pool->slots, elements);
+    init_slot_allocator(&pool->alloc, elements, slot_alloc_arena);
+    asrt(pool->alloc.capacity == pool->slots.size);
+}
+
+// This is for when both the slot allocator and slots are on the same arena
 template<typename T>
 void init_slot_pool(slot_pool<T> *pool, u32 elements, mem_arena *arena)
 {
-    arr_init(&pool->slots, arena, elements);
-    // Size to capacity now so slots.size never changes again. Value init leaves every gen_id at 0.
-    arr_resize(&pool->slots, elements);
-    init_slot_allocator(&pool->alloc, elements, arena);
-    asrt(pool->alloc.capacity == pool->slots.size);
+    init_slot_pool(pool, elements, arena, arena);
 }
 
 template<typename T>

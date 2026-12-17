@@ -138,14 +138,14 @@ intern u32 get_next_att_ind(const rbp_pass &pass, sizet slot_size)
 
 bool is_usage_attachment(rbp_resource_usage usage)
 {
-    return test_flags(make_flag(usage), RBP_RES_USAGE_FLAGS_ANY_ATTACHMENT);
+    return test_flags(make_flag<u32>(usage), RBP_RES_USAGE_FLAGS_ANY_ATTACHMENT);
 }
 
 u32 get_rbp_slot_count(const rbp_pass &rbp, rbp_resource_usage_flags flags)
 {
     u32 cnt{};
     for (u32 i = 0; i < rbp.slots.size; ++i) {
-        if (is_valid(rbp.slots[i].att_ind) && test_flags(make_flag(rbp.slots[i].usage), flags)) {
+        if (is_valid(rbp.slots[i].att_ind) && test_flags(make_flag<u32>(rbp.slots[i].usage), flags)) {
             ++cnt;
         }
     }

@@ -12,19 +12,19 @@ namespace nslib
 enum pline_dstate_update_flag
 {
     PLINE_DSTATE_UPDATE_NONE = 0,
-    PLINE_DSTATE_UPDATE_CULL_MODE = make_flag(0),
-    PLINE_DSTATE_UPDATE_FRONT_FACE = make_flag(1),
-    PLINE_DSTATE_UPDATE_STENCIL_TEST_ENABLE = make_flag(2),
-    PLINE_DSTATE_UPDATE_STENCIL_OP_FRONT = make_flag(3),
-    PLINE_DSTATE_UPDATE_STENCIL_OP_BACK = make_flag(4),
-    PLINE_DSTATE_UPDATE_STENCIL_COMPARE_MASK_FRONT = make_flag(5),
-    PLINE_DSTATE_UPDATE_STENCIL_COMPARE_MASK_BACK = make_flag(6),
-    PLINE_DSTATE_UPDATE_STENCIL_WRITE_MASK_FRONT = make_flag(7),
-    PLINE_DSTATE_UPDATE_STENCIL_WRITE_MASK_BACK = make_flag(8),
-    PLINE_DSTATE_UPDATE_STENCIL_REFERENCE_FRONT = make_flag(9),
-    PLINE_DSTATE_UPDATE_STENCIL_REFERENCE_BACK = make_flag(10),
-    PLINE_DSTATE_UPDATE_DEPTH_BIAS = make_flag(11),
-    PLINE_DSTATE_UPDATE_BLEND_CONSTANTS = make_flag(12),
+    PLINE_DSTATE_UPDATE_CULL_MODE = make_flag<u32>(0),
+    PLINE_DSTATE_UPDATE_FRONT_FACE = make_flag<u32>(1),
+    PLINE_DSTATE_UPDATE_STENCIL_TEST_ENABLE = make_flag<u32>(2),
+    PLINE_DSTATE_UPDATE_STENCIL_OP_FRONT = make_flag<u32>(3),
+    PLINE_DSTATE_UPDATE_STENCIL_OP_BACK = make_flag<u32>(4),
+    PLINE_DSTATE_UPDATE_STENCIL_COMPARE_MASK_FRONT = make_flag<u32>(5),
+    PLINE_DSTATE_UPDATE_STENCIL_COMPARE_MASK_BACK = make_flag<u32>(6),
+    PLINE_DSTATE_UPDATE_STENCIL_WRITE_MASK_FRONT = make_flag<u32>(7),
+    PLINE_DSTATE_UPDATE_STENCIL_WRITE_MASK_BACK = make_flag<u32>(8),
+    PLINE_DSTATE_UPDATE_STENCIL_REFERENCE_FRONT = make_flag<u32>(9),
+    PLINE_DSTATE_UPDATE_STENCIL_REFERENCE_BACK = make_flag<u32>(10),
+    PLINE_DSTATE_UPDATE_DEPTH_BIAS = make_flag<u32>(11),
+    PLINE_DSTATE_UPDATE_BLEND_CONSTANTS = make_flag<u32>(12),
     PLINE_DSTATE_UPDATE_ALL = PLINE_DSTATE_UPDATE_CULL_MODE | PLINE_DSTATE_UPDATE_FRONT_FACE | PLINE_DSTATE_UPDATE_STENCIL_TEST_ENABLE |
                               PLINE_DSTATE_UPDATE_STENCIL_OP_FRONT | PLINE_DSTATE_UPDATE_STENCIL_OP_BACK |
                               PLINE_DSTATE_UPDATE_STENCIL_COMPARE_MASK_FRONT | PLINE_DSTATE_UPDATE_STENCIL_COMPARE_MASK_BACK |
@@ -287,9 +287,9 @@ rmanifest *create_manifest(const create_rmanifest_params &p)
     m->sim_dt_ns = p.sim_dt_ns;
     m->sim_step_anchor_ns = p.sim_step_anchor_ns;
     m->ssbo_user_data = p.ssbo_user_data;
-    arr_init(&m->jobs, &p.rndr->manifest_flinear, 24);
-    arr_init(&m->passes, &p.rndr->manifest_flinear, 12);
-    arr_init(&m->views, &p.rndr->manifest_flinear, 12);
+    arr_init(&m->jobs, &p.rndr->manifest_flinear, m->rndr->mmax.render_jobs);
+    arr_init(&m->passes, &p.rndr->manifest_flinear, m->rndr->mmax.passes);
+    arr_init(&m->views, &p.rndr->manifest_flinear, m->rndr->mmax.views);
 
     // Initialize our manifest textures and buffers with the global ones (well, globabl to the renderer)
     arr_init(&m->textures, &p.rndr->manifest_flinear);
@@ -705,7 +705,7 @@ intern uvec2 get_mpass_dims(const rmanifest *m, const rbp_pass &rbpp, const mpas
 }
 
 intern void update_material_bitset(array<u64> *bitset,
-                                   rmaterial_active_set_pool *rmats,
+                                   rmaterial_ssbo_set_pool *rmats,
                                    u8 cur_fif,
                                    const ssbo_meta<per_material_render_data> *mssbo,
                                    array<u64> *settle_bitset)
@@ -716,7 +716,7 @@ intern void update_material_bitset(array<u64> *bitset,
             u32 bit = ctz(word);
             idx_t mat_i = (mat_bitset_entry_i << BITSET_SHIFT<u64>)+bit; // mult i by 64
             auto cur_m = &rmats->items.slots[mat_i].item;
-            u64 flag = make_flag(bit);
+            u64 flag = make_flag<u64>(bit);
 
             auto ssbo_block = get_ssbo_item_block(mat_i, cur_fif, mssbo->d);
             auto ssbo_user_block = get_ssbo_user_data_block(rmats, mat_i, mssbo->user_data_sz);
@@ -735,7 +735,7 @@ intern void update_material_bitset(array<u64> *bitset,
 }
 
 intern void update_transform_bitset(array<u64> *bitset,
-                                    rtransform_active_set_pool *tfs,
+                                    rtransform_ssbo_set_pool *tfs,
                                     u8 cur_fif,
                                     u32 sim_step,
                                     f32 alpha,
@@ -748,7 +748,7 @@ intern void update_transform_bitset(array<u64> *bitset,
             u32 bit = ctz(word);
             idx_t tf_i = (tf_bitset_entry_i << BITSET_SHIFT<u64>)+bit; // mult i by 64
             auto cur_tf = &tfs->items.slots[tf_i].item;
-            u64 flag = make_flag(bit);
+            u64 flag = make_flag<u64>(bit);
             auto ssbo_block = get_ssbo_item_block(tf_i, cur_fif, tssbo->d);
             auto ssbo_user_block = get_ssbo_user_data_block(tfs, tf_i, tssbo->user_data_sz);
 
@@ -1014,7 +1014,7 @@ idx_t push_render_job(rmanifest *m, const mrender_job_params &p)
     if (p.max_draw_calls > 0) {
         sizet memsz = calculate_render_job_needed_capacity(p.max_draw_calls, m->rndr->desc_info.draw_ssbo.block_size);
         // We don't need logging every frame for these - massive slow down
-        rj->arena.flags |= make_flag(MEM_ARENA_DISABLE_INIT_LOG_BIT) | make_flag(MEM_ARENA_DISABLE_TERMINATE_LOG_BIT);
+        rj->arena.flags |= make_flag<u32>(MEM_ARENA_DISABLE_INIT_LOG_BIT) | make_flag<u32>(MEM_ARENA_DISABLE_TERMINATE_LOG_BIT);
         init_linear_arena(&rj->arena, memsz, &m->rndr->manifest_flinear, "rjob_arena");
         arr_init(&rj->dcs, &rj->arena, p.max_draw_calls);
         arr_init(&rj->sorted_dcs, &rj->arena, p.max_draw_calls);

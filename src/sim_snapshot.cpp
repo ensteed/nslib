@@ -1,33 +1,72 @@
 #include "sim_snapshot.h"
+#include "platform.h"
 
 namespace nslib
 {
 
+u32 count_max_draws_per_job(const rdrawable_active_set_pool &dp, const rmaterial_ssbo_set_pool &mp, const rtechnique_pool &tp_for_my_bunghole)
+{
+    u32 tot_count{};
+    for (u32 ai = 0; ai < dp.active.size; ++ai) {
+        u64 word = dp.active[ai];
+        while (word) {
+            u32 bit = ctz(word);
+            idx_t comp_i = (ai << BITSET_SHIFT<u64>)+bit;
+            auto cur_d = &dp.items.slots[comp_i].item;
+
+            // Add a draw for each subgeom entry in the drawable
+            for (u32 subg_i = 0; subg_i < cur_d->items.size; ++subg_i) {
+                auto cur_subg = &cur_d->items[subg_i];
+                auto mat = get_slot_item(mp.items, cur_subg->mat);
+                if (!mat) continue;
+                for (u32 tech_i = 0; tech_i < mat->techs.size; ++tech_i) {
+                    auto tech = get_slot_item(tp_for_my_bunghole, mat->techs[tech_i]);
+                    if (tech) tot_count += tech->rpass_plines.size;
+                }
+            }
+            unset_flags(word, make_flag<u64>(bit));
+        }
+    }
+    return tot_count;
+}
+
 void enqueue_draws(rmanifest *m)
 {
-    for (auto s = slot_pool_begin(&m->rndr->pitems.drawables); is_valid(s); s = slot_pool_next(&m->rndr->pitems.drawables, s)) {
-        // Add a draw for each subgeom entry in the drawable
-        for (u32 subg_i = 0; subg_i < s.item->items.size; ++subg_i) {
-            auto cur_subg = &s.item->items[subg_i];
-            auto mat = get_slot_item(&m->rndr->pitems.materials.items, cur_subg->mat);
-            if (!mat) continue;
-            // Loop over the techniques
-            for (u32 tech_i = 0; tech_i < mat->techs.size; ++tech_i) {
-                mdraw_params mdp{.transform_idx = s.item->tform.sid.si,
-                                 .geom = cur_subg->geom,
-                                 .subgeom = cur_subg->subgeom,
-                                 .mat = cur_subg->mat,
-                                 .tech = mat->techs[tech_i],
-                                 .layers = s.item->layers};
-                push_draw(m, mdp);
+    const rdrawable_active_set_pool &dp = m->rndr->pitems.drawables;
+    const rmaterial_ssbo_set_pool &mp = m->rndr->pitems.materials;
+    for (u32 ai = 0; ai < dp.active.size; ++ai) {
+        u64 word = dp.active[ai];
+        while (word) {
+            u32 bit = ctz(word);
+            idx_t comp_i = (ai << BITSET_SHIFT<u64>)+bit;
+            auto cur_d = &dp.items.slots[comp_i].item;
+
+            // Add a draw for each subgeom entry in the drawable
+            for (u32 subg_i = 0; subg_i < cur_d->items.size; ++subg_i) {
+                auto cur_subg = &cur_d->items[subg_i];
+                auto mat = get_slot_item(mp.items, cur_subg->mat);
+                if (!mat) continue;
+                
+                for (u32 tech_i = 0; tech_i < mat->techs.size; ++tech_i) {
+                    mdraw_params mdp{.transform_idx = cur_d->tform.sid.si,
+                                     .geom = cur_subg->geom,
+                                     .subgeom = cur_subg->subgeom,
+                                     .mat = cur_subg->mat,
+                                     .tech = mat->techs[tech_i],
+                                     .layers = cur_d->layers};
+                    push_draw(m, mdp);
+                }
             }
+            unset_flags(word, make_flag<u64>(bit));
         }
     }
 }
 
-void build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapshot &pf_ss)
+void add_render_jobs(rmanifest *m, const sim_snapshot &ss)
 {
-    m->pf_ss = &pf_ss;
+    u32 max_draws_per_job = count_max_draws_per_job(m->rndr->pitems.drawables, m->rndr->pitems.materials, m->rndr->pitems.techniques);
+    asrt(max_draws_per_job <= m->rndr->mmax.draw_calls_per_job);
+    
     for (u32 view_i = 0; view_i < ss.viewport_ss_count; ++view_i) {
         auto cur_v = &ss.viewports[view_i];
         mview_params vparams{
@@ -52,12 +91,18 @@ void build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapsho
 
             mrender_job_params jp{.pass = mpass_i,
                                   .view = mview_i,
-                                  .max_draw_calls = get_slot_used_count(m->rndr->pitems.drawables),
+                                  .max_draw_calls = max_draws_per_job,
                                   .cb = cur_pass->draw_func ? cur_pass->draw_func : draw_geometry,
                                   .cb_user = cur_pass->draw_func_userp};
             push_render_job(m, jp);
         }
     }
+}
+
+void build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapshot &pf_ss)
+{
+    m->pf_ss = &pf_ss;
+    add_render_jobs(m, ss);
     enqueue_draws(m);
 }
 
@@ -112,7 +157,7 @@ void apply_sim_snapshot(renderer *r, const sim_snapshot &ss)
 
     for (u32 i = 0; i < ss.draw_update_count; ++i) {
         auto cur_draw = &ss.draw_updates[i];
-        auto rt = get_slot_item(&r->pitems.drawables, cur_draw->hndl);
+        auto rt = get_slot_item(&r->pitems.drawables.items, cur_draw->hndl);
         if (!rt) {
             rt = place_slot(&r->pitems.drawables, cur_draw->hndl);
         }

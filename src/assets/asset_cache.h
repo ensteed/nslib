@@ -434,26 +434,5 @@ asset_pool<T, Ext> *create_asset_pool(asset_cache *cache, sizet memory_budget, u
     return (asset_pool<T, Ext> *)cache->pools[T::type_id];
 }
 
-template<typename T, typename Ext>
-void process_asset_updates(asset_pool<T, Ext> *apool)
-{
-    for (u32 di = 0; di < apool->dirty.size; ++di) {
-        u64 word = apool->dirty[di];
-        while (word) {
-            u32 bit = ctz(word);
-            u64 flag = make_flag(bit);
-            // Mark render update
-            set_flags(apool->ext.render_dirty[di], flag);
-            unset_flags(word, flag);
-        }
-        apool->dirty[di] = word;
-    }
-}
-template<typename T, typename Ext>
-void process_asset_updates(asset_cache *cache, void*user)
-{
-    auto p = get_asset_pool<T, Ext>(cache);
-    process_asset_updates(p, user);
-}
 
 } // namespace nslib

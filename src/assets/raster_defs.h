@@ -18,11 +18,11 @@ enum geometry_topology : u8
 enum raster_flag
 {
     RASTER_FLAG_NONE,
-    RASTER_FLAG_CULL_FRONT = make_flag(0),
-    RASTER_FLAG_CULL_BACK = make_flag(1),
-    RASTER_FLAG_DEPTH_TEST = make_flag(2),
-    RASTER_FLAG_DEPTH_WRITE = make_flag(3),
-    RASTER_FLAG_STENCIL_TEST = make_flag(4),
+    RASTER_FLAG_CULL_FRONT = make_flag<u8>(0),
+    RASTER_FLAG_CULL_BACK = make_flag<u8>(1),
+    RASTER_FLAG_DEPTH_TEST = make_flag<u8>(2),
+    RASTER_FLAG_DEPTH_WRITE = make_flag<u8>(3),
+    RASTER_FLAG_STENCIL_TEST = make_flag<u8>(4),
 };
 using raster_flags = u8;
 
@@ -30,11 +30,11 @@ using raster_flags = u8;
 enum raster_override_state_flag
 {
     RASTER_OVERRIDE_STATE_NONE = 0,
-    RASTER_OVERRIDE_STATE_CULLING = make_flag(0),
-    RASTER_OVERRIDE_STATE_STENCIL_TEST = make_flag(1),
-    RASTER_OVERRIDE_STATE_STENCIL_MODE = make_flag(2),
-    RASTER_OVERRIDE_STATE_BLEND_CONSTANTS = make_flag(3),
-    RASTER_OVERRIDE_STATE_DEPTH_BIAS = make_flag(4),
+    RASTER_OVERRIDE_STATE_CULLING = make_flag<u8>(0),
+    RASTER_OVERRIDE_STATE_STENCIL_TEST = make_flag<u8>(1),
+    RASTER_OVERRIDE_STATE_STENCIL_MODE = make_flag<u8>(2),
+    RASTER_OVERRIDE_STATE_BLEND_CONSTANTS = make_flag<u8>(3),
+    RASTER_OVERRIDE_STATE_DEPTH_BIAS = make_flag<u8>(4),
     RASTER_OVERRIDE_STATE_ALL = (RASTER_OVERRIDE_STATE_CULLING | RASTER_OVERRIDE_STATE_STENCIL_TEST | RASTER_OVERRIDE_STATE_STENCIL_MODE |
                                  RASTER_OVERRIDE_STATE_BLEND_CONSTANTS | RASTER_OVERRIDE_STATE_DEPTH_BIAS),
 };

@@ -165,13 +165,13 @@ enum rshader_stage_type
     RSHADER_STAGE_TYPE_COUNT,
 };
 
-#define RSHADER_STAGE_FLAG(stage_type) make_flag(stage_type)
+#define RSHADER_STAGE_FLAG(stage_type) make_flag<u32>(stage_type)
 
-enum rshader_stage_flag
+enum rshader_stage_flag : u8
 {
-    RSHADER_STAGE_VERTEX_BIT = make_flag(RSHADER_STAGE_TYPE_VERTEX),
-    RSHADER_STAGE_FRAGMENT_BIT = make_flag(RSHADER_STAGE_TYPE_FRAGMENT),
-    RSHADER_STAGE_COMPUTE_BIT = make_flag(RSHADER_STAGE_TYPE_COMPUTE),
+    RSHADER_STAGE_VERTEX_BIT = make_flag<u8>(RSHADER_STAGE_TYPE_VERTEX),
+    RSHADER_STAGE_FRAGMENT_BIT = make_flag<u8>(RSHADER_STAGE_TYPE_FRAGMENT),
+    RSHADER_STAGE_COMPUTE_BIT = make_flag<u8>(RSHADER_STAGE_TYPE_COMPUTE),
 };
 using rshader_stage_flags = u8;
 
@@ -184,20 +184,20 @@ enum rpolygon_mode
 
 enum rtechnique_flag
 {
-    RTECHNIQUE_FLAG_PRIMITIVE_RESTART_ENABLED = make_flag(0),
-    RTECHNIQUE_FLAG_CULL_BACK = make_flag(1),
-    RTECHNIQUE_FLAG_CULL_FRONT = make_flag(2),
-    RTECHNIQUE_FLAG_CLAMP_DEPTH = make_flag(3),
-    RTECHNIQUE_FLAG_DISCARD_RASTERIZER = make_flag(4),
-    RTECHNIQUE_FLAG_SAMPLE_SHADING = make_flag(5),
-    RTECHNIQUE_FLAG_MS_ALPHA_TO_COVERAGE = make_flag(6),
-    RTECHNIQUE_FLAG_MS_ALPHA_TO_ONE = make_flag(7),
-    RTECHNIQUE_FLAG_DEPTH_TEST = make_flag(8),
-    RTECHNIQUE_FLAG_DEPTH_WRITE = make_flag(9),
-    RTECHNIQUE_FLAG_DEPTH_BIAS = make_flag(10),
-    RTECHNIQUE_FLAG_DEPTH_BOUNDS_TEST = make_flag(11),
-    RTECHNIQUE_FLAG_STENCIL_TEST = make_flag(12),
-    RTECHNIQUE_FLAG_BLEND_LOGIC_OP = make_flag(13),
+    RTECHNIQUE_FLAG_PRIMITIVE_RESTART_ENABLED = make_flag<u32>(0),
+    RTECHNIQUE_FLAG_CULL_BACK = make_flag<u32>(1),
+    RTECHNIQUE_FLAG_CULL_FRONT = make_flag<u32>(2),
+    RTECHNIQUE_FLAG_CLAMP_DEPTH = make_flag<u32>(3),
+    RTECHNIQUE_FLAG_DISCARD_RASTERIZER = make_flag<u32>(4),
+    RTECHNIQUE_FLAG_SAMPLE_SHADING = make_flag<u32>(5),
+    RTECHNIQUE_FLAG_MS_ALPHA_TO_COVERAGE = make_flag<u32>(6),
+    RTECHNIQUE_FLAG_MS_ALPHA_TO_ONE = make_flag<u32>(7),
+    RTECHNIQUE_FLAG_DEPTH_TEST = make_flag<u32>(8),
+    RTECHNIQUE_FLAG_DEPTH_WRITE = make_flag<u32>(9),
+    RTECHNIQUE_FLAG_DEPTH_BIAS = make_flag<u32>(10),
+    RTECHNIQUE_FLAG_DEPTH_BOUNDS_TEST = make_flag<u32>(11),
+    RTECHNIQUE_FLAG_STENCIL_TEST = make_flag<u32>(12),
+    RTECHNIQUE_FLAG_BLEND_LOGIC_OP = make_flag<u32>(13),
 };
 using rtechnique_flags = u32;
 
@@ -280,10 +280,10 @@ enum rblend_factor
 
 enum rcolor_component_flag
 {
-    RCOLOR_COMPONENT_R = make_flag(0),
-    RCOLOR_COMPONENT_G = make_flag(1),
-    RCOLOR_COMPONENT_B = make_flag(2),
-    RCOLOR_COMPONENT_A = make_flag(3),
+    RCOLOR_COMPONENT_R = make_flag<u32>(0),
+    RCOLOR_COMPONENT_G = make_flag<u32>(1),
+    RCOLOR_COMPONENT_B = make_flag<u32>(2),
+    RCOLOR_COMPONENT_A = make_flag<u32>(3),
 };
 using rcolor_component_flags = u32;
 

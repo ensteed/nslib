@@ -96,7 +96,7 @@ intern u32 CUBE_INDS_TRI_LIST[] = {
 
 void process_geometry_updates(geometry_pool *gpool)
 {
-    process_asset_updates(gpool);
+    process_render_asset_updates(gpool);
 }
 
 void init_asset(geometry *geom)

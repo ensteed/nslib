@@ -23,7 +23,7 @@ void update_static_meshes(static_mesh_tbl *tbl)
         while (word) {
             u32 bit = ctz(word);
             idx_t comp_i = (i << BITSET_SHIFT<u64>)+bit; // mult i by 64
-            u64 flag = make_flag(bit);
+            u64 flag = make_flag<u64>(bit);
             asrt(comp_i < tbl->entries.size);
 
             // TODO: We need to make this keep meshes with unresolved refs dirty maybe

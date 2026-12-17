@@ -5,7 +5,7 @@ namespace nslib
 
 void process_technique_updates(technique_pool *pool)
 {
-    process_asset_updates(pool);
+    process_render_asset_updates(pool);
 }
 
 void init_asset(technique *tech)

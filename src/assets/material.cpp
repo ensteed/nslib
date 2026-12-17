@@ -13,7 +13,7 @@ void terminate_asset(material *mat)
 
 void process_material_updates(material_pool *pool)
 {
-    process_asset_updates(pool);
+    process_render_asset_updates(pool);
 }
 
 } // namespace nslib

@@ -6,7 +6,7 @@ namespace nslib
 
 void process_texture_updates(texture_pool *pool)
 {
-    process_asset_updates(pool);
+    process_render_asset_updates(pool);
 }
 
 void init_asset(texture *tex)
@@ -42,7 +42,7 @@ void copy_asset(texture *dst, const texture *src)
 
 u32 get_texture_pixel_count(const texture *tex)
 {
-    return tex->dims.w * tex->dims.h * (test_flags(tex->flags, make_flag(TEXTURE_CUBEMAP_BIT)) ? 6 : 1);
+    return tex->dims.w * tex->dims.h * (test_flags(tex->flags, make_flag<u64>(TEXTURE_CUBEMAP_BIT)) ? 6 : 1);
 }
 
 u8 get_pixel_byte_size(texture_usage usage)

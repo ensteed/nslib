@@ -202,7 +202,7 @@ intern u32 run_func_on_each_comp(CompTbl *pool, UploadFunc func)
 
 intern rtexture_flags get_rtexture_flags(asset_flags flags)
 {
-    return test_flags(flags, make_flag(TEXTURE_CUBEMAP_BIT)) ? RTEXTURE_FLAG_CUBEMAP : RTEXTURE_FLAG_NONE;
+    return test_flags(flags, make_flag<u32>(TEXTURE_CUBEMAP_BIT)) ? RTEXTURE_FLAG_CUBEMAP : RTEXTURE_FLAG_NONE;
 }
 
 intern void set_technique_pass_desc(rtechnique_pass_desc *dst, const technique_pass &src, const shader_pool &sp)
@@ -531,10 +531,10 @@ intern void prepare_assets_helper(renderer *rndr,
         u64 word = assets->ext.render_dirty[di];
         while (word) {
             u32 bit = ctz(word);
-            u64 flag = make_flag(bit);
+            u64 flag = make_flag<u64>(bit);
             idx_t slot_i = (di << BITSET_SHIFT<u64>)+bit;
             AssetType *asset = &assets->assets.slots[slot_i].item;
-            push_upsert_func(asset);
+            asrt(push_upsert_func(asset));
             unset_flags(word, flag);
         }
         assets->ext.render_dirty[di] = word;
@@ -584,7 +584,7 @@ void prepare_rcomp_helper(renderer *rndr, CompTable *tbl, u32 confirmed_step, co
     for (u32 ri = 0; ri < tbl->sys.pending_removes.size; ++ri) {
         auto cur_r = &tbl->sys.pending_removes[ri];
         if (confirmed_step >= cur_r->step) {
-            dest_func(rndr, cur_r->rhndl);
+            asrt(dest_func(rndr, cur_r->rhndl));
             arr_swap_remove(&tbl->sys.pending_removes, ri);
             --ri;
         }
@@ -597,11 +597,12 @@ void prepare_rcomp_helper(renderer *rndr, CompTable *tbl, u32 confirmed_step, co
             idx_t comp_ind = (rd_i << BITSET_SHIFT<u64>)+lowest_set_bit;
             asrt(comp_ind < tbl->entries.size);
             auto comp_ptr = get_comp(tbl, comp_ind);
-            u64 flag = make_flag(lowest_set_bit);
+            u64 flag = make_flag<u64>(lowest_set_bit);
 
             // If the rndl is invalid, create it
             if (!is_valid(comp_ptr->rhndl)) {
                 comp_ptr->rhndl = create_func(rndr);
+                asrt(is_valid(comp_ptr->rhndl));
             }
 
             // If the update was confirmed, we can remove. The transform is included in every step on or after
@@ -779,7 +780,7 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
                 tssbo->capture_user_data_func(dst->ssbo_user_data, src);
             }
 
-            unset_flags(word, make_flag(bit));
+            unset_flags(word, make_flag<u64>(bit));
             ++tf_update_i;
         }
     }
@@ -852,7 +853,7 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
                 ++dst->d.items.size;
             }
 
-            unset_flags(word, make_flag(bit));
+            unset_flags(word, make_flag<u64>(bit));
             ++draw_update_i;
         }
     }
