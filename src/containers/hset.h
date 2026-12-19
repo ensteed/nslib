@@ -6,7 +6,7 @@
 
 namespace nslib
 {
-constexpr inline sizet HSET_DEFAULT_BUCKET_COUNT = 16;
+constexpr inline sizet HSET_DEFAULT_SLOT_COUNT = 16;
 constexpr inline float HSET_DEFAULT_LOAD_FACTOR = HASH_TABLE_DEFAULT_LOAD_FACTOR;
 
 template<typename Val, auto HashF = hash_type_default<Val>>
@@ -15,6 +15,7 @@ struct hset_item
     using hash_key = Val;
     using key_type = Val;
     using mapped_type = Val;
+    // The val is the key, so changing it in place would break lookups - both iterator types are const
     using iterator = const hset_item<Val, HashF> *;
     using const_iterator = const hset_item<Val, HashF> *;
 
@@ -24,8 +25,8 @@ struct hset_item
     Val val{};
 };
 
-// Because hset uses arrays as its memory management, all of the default dtor/copy ctor, assignment operator, etc
-// should work just fine
+// See hash_table for the layout and pointer validity rules. All of the hset storage lives in arrays, so the default
+// dtor/copy ctor, assignment operator, etc should work just fine
 template<typename Val, auto HashF = hash_type_default<Val>>
 using hset = hash_table<hset_item<Val, HashF>>;
 
@@ -47,12 +48,14 @@ const Val &hash_table_item_value(const hset_item<Val, HashF> &item)
     return item.val;
 }
 
+// The key and value are the same thing for a set, so the value param is ignored
 template<typename Val, auto HashF>
 void set_hash_table_item_value(hset_item<Val, HashF> &item, const Val &v, const Val &)
 {
     item.val = v;
 }
 
+// Log every item followed by every slot (probe distance, fingerprint and item index)
 template<typename Val, auto HashF>
 void hset_print_internal(const hset<Val, HashF> *hs)
 {
@@ -68,12 +71,15 @@ void hset_print_internal(const hset<Val, HashF> *hs)
     }
 }
 
+// initial_capacity is the slot count, not the item count - the set holds initial_capacity * load factor items before
+// it grows
 template<typename Val, auto HashF>
-void hset_init(hset<Val, HashF> *hs, mem_arena *arena, sizet initial_capacity = HSET_DEFAULT_BUCKET_COUNT)
+void hset_init(hset<Val, HashF> *hs, mem_arena *arena, sizet initial_capacity = HSET_DEFAULT_SLOT_COUNT)
 {
     hash_table_init(hs, arena, initial_capacity, HSET_DEFAULT_LOAD_FACTOR);
 }
 
+// Rebuild the slot array with at least new_size slots - items are not moved so item pointers stay valid
 template<typename Val, auto HashF>
 void hset_rehash(hset<Val, HashF> *hs, sizet new_size)
 {
@@ -87,7 +93,7 @@ float hset_load_factor(const hset<Val, HashF> *hs, sizet hs_entry_count)
 }
 
 template<typename Val, auto HashF>
-float hset_current_load_factor(const hset<Val, HashF> *hs, sizet hs_entry_count)
+float hset_current_load_factor(const hset<Val, HashF> *hs)
 {
     return hash_table_current_load_factor(hs);
 }
@@ -99,15 +105,16 @@ sizet hset_count(const hset<Val, HashF> *hs)
 }
 
 // Erase item and return the item now occupying its position, or null if it was the last item. Erasing moves the last
-// item in to the erased slot, so pointers to the erased item and to the last item are invalidated - all others stay
-// valid. Iterating forward and continuing from the returned pointer visits every remaining item exactly once.
+// item in to the erased item's position, so pointers to the erased item and to the last item are invalidated - all
+// others stay valid. Iterating forward and continuing from the returned pointer visits every remaining item exactly
+// once.
 template<typename Val, auto HashF>
 hset<Val, HashF>::iterator hset_erase(hset<Val, HashF> *hs, typename hset<Val, HashF>::iterator item)
 {
     return hash_table_erase(hs, item);
 }
 
-// Remove the entry for value v from the set.
+// Remove the entry for value v from the set, returning false if there was no entry.
 // NOTE: see hset_erase for pointer invalidation.
 template<typename Val, auto HashF>
 bool hset_remove(hset<Val, HashF> *hs, const Val &v)
@@ -122,7 +129,8 @@ hset<Val, HashF>::iterator hset_find(const hset<Val, HashF> *hs, const Val &v)
 }
 
 // Insert a new item into the set. If the value already exists, return null. If it does not exist, insert it and
-// return the inserted item.
+// return the inserted item. Inserting can grow the set and invalidate all item pointers. There is no hset_set since
+// the val is the key - overwriting an existing val with an equal one would do nothing.
 template<typename Val, auto HashF>
 hset<Val, HashF>::iterator hset_insert(hset<Val, HashF> *hs, const Val &val)
 {

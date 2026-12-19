@@ -11,9 +11,6 @@
 #include "render_thread.h"
 #include "render_shader_data.h"
 #include "vkr_texture_pool.h" // IWYU pragma: export
-#ifdef PROFILING_ENABLED
-    #include "profiling.h"
-#endif
 #ifdef USE_IMGUI
     #include "third_party/imgui/imgui.h"
 #endif
@@ -32,15 +29,21 @@ intern const rid MAIN_PASS_ID = make_rid(MAIN_PASS_NAME);
 intern constexpr const char *IMGUI_PASS_NAME = "imgui-pass";
 intern const rid IMGUI_PASS_ID = make_rid(IMGUI_PASS_NAME);
 
+intern const rid MAIN_GEOMETRY_DRAW_FUNC_ID = make_rid("draw-geometry");
+#ifdef USE_IMGUI
+intern const rid IMGUI_DRAW_FUNC_ID = make_rid("draw-imgui");
+#endif
+
 intern constexpr const char *DIFFUSE_TECH = "fwd-diffuse";
 
 constexpr u8 RENDER_THREAD_IDX = 1;
+constexpr render_thread_mode CURRENT_THREAD_MODE = nslib::RENDER_THREAD_MODE_INLINE;
 
 constexpr f64 MAX_CATCHUP_FRAMES = 4;
+constexpr s64 REFRESH_60HZ = 16666667;
 constexpr s64 FIXED_STEP_NS = 16666667;
 constexpr f64 FIXED_DT = NSEC_TO_SEC(FIXED_STEP_NS); // only for simulate()
 constexpr s64 MAX_CATCHUP_NS = FIXED_STEP_NS * MAX_CATCHUP_FRAMES;
-constexpr render_thread_mode CURRENT_THREAD_MODE = RENDER_THREAD_MODE_INLINE;
 
 // Default texture pool configs
 const rtexture_pool_cfg TPOOL_CFGS[] = {
@@ -178,8 +181,62 @@ struct rdev_app_ctxt
     u32 plane_1;
 };
 
+intern void init_render_draw_funcs(render_job_cb_hmap *rjobs, mem_arena *arena)
+{
+    hmap_init(rjobs, arena);
+    asrt(hmap_insert(rjobs, MAIN_GEOMETRY_DRAW_FUNC_ID, {.render_func = draw_geometry}));
+#ifdef USE_IMGUI
+    asrt(hmap_insert(rjobs, IMGUI_DRAW_FUNC_ID, {.render_func = draw_imgui}));
+#endif
+}
+
+intern void terminate_render_draw_funcs(render_job_cb_hmap *rjobs)
+{
+    hmap_terminate(rjobs);
+}
+
+intern void setup_viewports(array<scene_viewport> *vps, mem_arena *arena, ent_id editor_cam)
+{
+    arr_init(vps, arena);
+
+    // Create main viewport first
+    auto vp = arr_push_back(vps, {});
+    vp->bp = FWD_PBR_RBP_ID;
+    vp->camera = editor_cam;
+    vp->passes.size = 1;
+    auto cur_p = &vp->passes[0];
+    cur_p->bp_pass = MAIN_PASS_ID;
+    cur_p->draw_cb = MAIN_GEOMETRY_DRAW_FUNC_ID;
+
+    cur_p->targets.size = 2;
+    cur_p->targets[0].type = VIEW_TARGET_TYPE_TEXTURE;
+    cur_p->targets[0].target_id = SWAPCHAIN_ID;
+    cur_p->targets[0].clear_val.color = {0.0f, 1.0f, 0.0f, 1.0f};
+    cur_p->targets[1].type = VIEW_TARGET_TYPE_TEXTURE;
+    cur_p->targets[1].target_id = MAIN_PASS_DEPTH_ID;
+    cur_p->targets[1].clear_val.depth = DEFAULT_DEPTH_CLEAR;
+    cur_p->targets[1].clear_val.stencil = DEFAULT_STENCIL_CLEAR;
+
+#ifdef USE_IMGUI
+    ++vp->passes.size;
+    cur_p = &vp->passes[1];
+    cur_p->bp_pass = IMGUI_PASS_ID;
+    cur_p->draw_cb = IMGUI_DRAW_FUNC_ID;
+    cur_p->targets.size = 1;
+    cur_p->targets[0].type = VIEW_TARGET_TYPE_TEXTURE;
+    cur_p->targets[0].target_id = SWAPCHAIN_ID;
+    // No need to worry about clear_val here - imguid is READ | WRITE and no CLEAR
+#endif
+}
+
+intern void teardown_viewports(array<scene_viewport> *vps)
+{
+    arr_terminate(vps);
+}
+
 intern void setup_camera_controller(platform_ctxt *ctxt, rdev_app_ctxt *app)
 {
+    // TODO need a more robust way besides a void* for sending some data with input events.. maybe
     // Create camera
     auto sz = get_window_pixel_size(ctxt->win_hndl);
     auto cam = add_entity(&app->rgn, "Editor_Cam");
@@ -267,9 +324,6 @@ intern void setup_camera_controller(platform_ctxt *ctxt, rdev_app_ctxt *app)
     app->movement_km.mbutton_mask = MBUTTON_MASK_NONE;
 }
 
-intern void setup_viewports(rdev_app_ctxt *app)
-{}
-
 intern void create_entity_grid(sim_region *region, const geometry &cube_geom, const geometry &rect_geom, rdev_app_ctxt *app)
 {
     // Create a grid of entities with odd ones being cubes and even being rectangles
@@ -301,7 +355,7 @@ intern void create_entity_grid(sim_region *region, const geometry &cube_geom, co
     }
 }
 
-intern rblueprint_ref build_and_compile_render_blueprint(renderer *rndr, rdev_app_ctxt *app)
+intern rblueprint_ref build_and_compile_render_blueprint(renderer *rndr)
 {
     // First, create the needed target resources
     auto rbp = create_render_blueprint(rndr, FWD_PBR_RBP);
@@ -455,60 +509,74 @@ intern void rdev_apply_platform_snapshot(renderer *r, const platform_snapshot &s
 
 intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
 {
+    // Create asset caches
     init_asset_cache_default_types(
         &app->cg,
         "asset-cache",
         {.free_list = current_thread_free_list(), .frame_linear = current_thread_scratch_flinear(), .stack = current_thread_stack()});
 
+    // Get refs to each cache
     auto geom_pool = get_geometry_pool(&app->cg);
     auto tex_pool = get_texture_pool(&app->cg);
     auto shdr_pool = get_shader_pool(&app->cg);
     auto tech_pool = get_technique_pool(&app->cg);
     auto mat_pool = get_material_pool(&app->cg);
 
+    // Create some default assets
     geometry *rect, *cube;
     create_geometry(geom_pool, &rect, &cube);
     create_textures(tex_pool);
     technique_item_ref diff_tech = create_diffuse_technique(shdr_pool, tech_pool);
     create_materials(mat_pool, diff_tech.item, tex_pool, app);
 
-    renderer_cfg p{RNDR_CFG};
-    p.win_hndl = ctxt->win_hndl;
-    p.platform = &ctxt->arenas.free_list;
-    p.pform_timer = &ctxt->time_pts;
-    p.thread_idx = CURRENT_THREAD_MODE == RENDER_THREAD_MODE_INLINE ? PLATFORM_THREAD_IDX : RENDER_THREAD_IDX;
-    p.ex_rndr_threads = 0;
-    if (!init_renderer(&app->rndr, p)) return false;
-
-    app->main_geom_stream_gp = setup_geometry_stream_group(&app->rndr);
-    auto rbp = build_and_compile_render_blueprint(&app->rndr, app);
-
-#ifdef USE_IMGUI
-    auto pass_id = find_rbp_pass(rbp.item, IMGUI_PASS_ID);
-    init_imgui(&app->rndr, rbp.item->passes[pass_id], p.win_hndl);
-#endif
-
-    // Create render targets
-    // upsert_rtexture_target(&app->rndr, TEXTURE_TARGET_COLOR(MAIN_PASS_COLOR_NAME));
-    upsert_rtexture_target(&app->rndr, TEXTURE_TARGET_DEPTH(MAIN_PASS_DEPTH_NAME));
-
-    // Create our sim region aka scene
+    // Create our sim region aka scene and its comp tables
     init_sim_region(&app->rgn, current_thread_free_list());
     add_static_mesh_tbl(&app->rgn.cdb);
     add_camera_tbl(&app->rgn.cdb, 64);
     add_transform_tbl(&app->rgn.cdb, 5000);
 
+    // Create basic grid scene
+    create_entity_grid(&app->rgn, *cube, *rect, app);
+
     // Create input map
     init_keymap_stack(&app->stack, &ctxt->arenas.free_list);
     init_keymap(&app->movement_km, "movement", &ctxt->arenas.free_list);
     init_keymap(&app->global_km, "global", &ctxt->arenas.free_list);
-
     push_keymap(&app->stack, &app->movement_km);
     push_keymap(&app->stack, &app->global_km);
 
     // Create and setup input for camera
     setup_camera_controller(ctxt, app);
-    create_entity_grid(&app->rgn, *cube, *rect, app);
+
+    // Default draw functions
+    init_render_draw_funcs(&app->rjob_cbs, &ctxt->arenas.free_list);
+
+    // Default viewports
+    setup_viewports(&app->viewports, &ctxt->arenas.free_list, app->cam_id);
+
+    // Init renderer
+    renderer_cfg p{RNDR_CFG};
+    p.win_hndl = ctxt->win_hndl;
+    p.platform = &ctxt->arenas.free_list;
+    p.pf_sw = &ctxt->sw;
+    p.thread_idx = CURRENT_THREAD_MODE == RENDER_THREAD_MODE_INLINE ? PLATFORM_THREAD_IDX : RENDER_THREAD_IDX;
+    p.ex_rndr_threads = 0;
+    if (!init_renderer(&app->rndr, p)) return false;
+
+    // Create our render blueprint
+    auto rbp = build_and_compile_render_blueprint(&app->rndr);
+
+#ifdef USE_IMGUI
+    // Initialize ImGui - it needs a render pass
+    auto pass_id = find_rbp_pass(rbp.item, IMGUI_PASS_ID);
+    init_imgui(&app->rndr, rbp.item->passes[pass_id], p.win_hndl, get_window_content_scale(p.win_hndl));
+#endif
+
+    // Create depth render target
+    upsert_rtexture_target(&app->rndr, TEXTURE_TARGET_DEPTH(MAIN_PASS_DEPTH_NAME));
+
+    // Create our geometry stream group - only one is needed for now
+    app->main_geom_stream_gp = setup_geometry_stream_group(&app->rndr);
 
     // Last thing in init: past here the render thread is live and the blueprint set is frozen.
     render_thread_cfg rt_cfg{};
@@ -575,13 +643,13 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
 
     // Get the minimum between actual dt since last frame, and a maximum frame catchup amount to prevent spinning of
     // death
-    s64 frame_dt_ns = std::min(ctxt->time_pts.dt_ns, MAX_CATCHUP_NS);
-    f64 elapsed = NSEC_TO_SEC(ptimer_elapsed_dt(&ctxt->time_pts));
+    s64 frame_dt_ns = math::min(ctxt->sw.dt_ns, MAX_CATCHUP_NS);
+    f64 elapsed = NSEC_TO_SEC(stopwatch_elapsed_dt(&ctxt->sw));
 
     app->accum_ns += frame_dt_ns;
 
     // Advance the step anchor by any skipped amount..
-    app->step_anchor_ns += ctxt->time_pts.dt_ns - frame_dt_ns;
+    app->step_anchor_ns += ctxt->sw.dt_ns - frame_dt_ns;
 
 // Debug UI - do this before the sim loop so we don't have to worry about not calling calc_world. If we do it after the
 // sim loop calling calc_world can make the update completely miss the renderer.
@@ -645,16 +713,28 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
     platform_snapshot *pf_ss = get_platform_write_slot(&app->rt);
     build_platform_snapshot_params pf_ssp{
         .frame = ctxt->finished_frames, // finished frames is also the frame index because we increment in end_platform_frame
-        .dt = ctxt->time_pts.dt,
+        .dt = ctxt->sw.dt,
         .elapsed = elapsed,
         .window_pixel_size = get_window_pixel_size(ctxt->win_hndl),
     };
     build_snapshot(pf_ss, pf_ssp);
     bool res = submit_platform_frame(&app->rt);
 
+#ifdef USE_IMGUI
+    // Rescale imgui if the window's display scale changed - we are between imgui frames here (Render was called in
+    // the submit above and NewFrame is not until the next begin_platform_frame)
+    for (u32 i = 0; i < ctxt->feventq.window_events.size; ++i) {
+        if (ctxt->feventq.window_events[i].type == EVENT_TYPE_WINDOW_DISPLAY_SCALE_CHANGED) {
+            set_imgui_scale(get_window_content_scale(ctxt->win_hndl));
+        }
+    }
+#endif
+
     // Window events live for the whole outer frame - the render thread reads them through the submit above
     clear_window_events(ctxt);
-    end_platform_frame(ctxt);
+    s64 refresh = ctxt->refresh_interval ? ctxt->refresh_interval : REFRESH_60HZ;
+    s64 max_frame_ns = CURRENT_THREAD_MODE == RENDER_THREAD_MODE_INLINE ? 0 : math::min(FIXED_STEP_NS - app->accum_ns, refresh);
+    end_platform_frame(ctxt, max_frame_ns);
     return res;
 }
 
@@ -663,6 +743,10 @@ intern void terminate_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     // Join before tearing the renderer down - the render thread uses it until it exits.
     terminate_render_thread(&app->rt);
     terminate_renderer(&app->rndr);
+
+    teardown_viewports(&app->viewports);
+    terminate_render_draw_funcs(&app->rjob_cbs);
+
     terminate_keymap(&app->global_km);
     terminate_keymap(&app->movement_km);
     terminate_keymap_stack(&app->stack);
@@ -682,9 +766,9 @@ int main(int argc, char **argv)
 
     platform_init_info pf_config{argc, argv};
     pf_config.flags = PLATFORM_INIT_FLAG_AUDIO | PLATFORM_INIT_FLAG_WINDOW;
-    pf_config.wind.resolution = {1000, 800};
+    pf_config.wind.size = {1000, 800};
     pf_config.wind.title = "RDev";
-    pf_config.wind.win_flags = WINDOW_RESIZABLE | WINDOW_INPUT_FOCUS | WINDOW_VULKAN | WINDOW_SHOWN | WINDOW_ALLOW_HIGHDPI;
+    pf_config.wind.win_flags = WINDOW_RESIZABLE | WINDOW_INPUT_FOCUS | WINDOW_VULKAN | WINDOW_HIGH_PIXEL_DENSITY;
     pf_config.default_log_level = LOG_DEBUG;
     pf_config.arena_sizes.free_list = 4 * 1024 * MB_SIZE;
 

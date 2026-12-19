@@ -89,7 +89,7 @@ void input_keymaps_run_frame(platform_ctxt *ctxt, input_keymap_app *app)
 {
     begin_platform_frame(ctxt);
     map_input_frame(&app->stack, &ctxt->feventq);
-    end_platform_frame(ctxt);
+    end_platform_frame(ctxt, 0);
 }
 
 int main(int argc, char **argv)
@@ -101,7 +101,7 @@ int main(int argc, char **argv)
     settings.flags = PLATFORM_INIT_FLAG_WINDOW;
     settings.wind.title = "Input Mapping";
     settings.wind.win_flags = WINDOW_RESIZABLE;
-    settings.wind.resolution = {800, 600};
+    settings.wind.size = {800, 600};
 
     int result = init_platform(&settings, &ctxt);
     if (result != err_code::PLATFORM_NO_ERROR) {

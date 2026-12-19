@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cmath>
-#include <algorithm>
 #include "mtype_common.h"
 
 namespace nslib::math
@@ -66,16 +65,16 @@ inline T sqrt(T val)
 template<floating_pt T>
 inline T rsqrt(T val)
 {
-    return T(1) / std::sqrt(val);
+    return T(1) / sqrt(val);
 }
 
 #if NOBLE_STEED_SIMD & NOBLE_STEED_USE_SSE
-#if NOBLE_STEED_SIMD & NOBLE_STEED_SSE_SQRT_BIT
+    #if NOBLE_STEED_SIMD & NOBLE_STEED_SSE_SQRT_BIT
 inline f32 sqrt(f32 val)
 {
     return _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(val)));
 }
-#endif
+    #endif
 inline f32 rsqrt(f32 val)
 {
     return _mm_cvtss_f32(_mm_rsqrt_ss(_mm_set_ss(val)));
@@ -152,30 +151,27 @@ auto angle(const T &veca, const T &vecb)
 {
     auto dot_p = dot(veca, vecb);
     auto l = math::sqrt(length_sq(veca) * length_sq(vecb));
-    if (l < FLOAT_EPS)
-        return l;
+    if (l < FLOAT_EPS) return l;
     return math::acos(dot_p / l);
 }
 
 template<vec_type T>
-requires holds_integral<T>
+    requires holds_integral<T>
 auto angle(const T &veca, const T &vecb)
 {
     auto dot_p = dot(veca, vecb);
     f32 l = math::sqrt((f32)(length_sq(veca) * length_sq(vecb)));
-    if (l < FLOAT_EPS)
-        return l;
+    if (l < FLOAT_EPS) return l;
     return math::acos(dot_p / l);
 }
 
 template<vec_type T>
-requires holds_floating_pt<T>
+    requires holds_floating_pt<T>
 void project(T *a, const T &b)
 {
     using Type = typename T::value_type;
     Type denom = math::dot(b, b);
-    if (fequals(denom, (Type)0.0, (Type)FLOAT_EPS))
-        return;
+    if (fequals(denom, (Type)0.0, (Type)FLOAT_EPS)) return;
     *a = (math::dot(*a, b) / denom) * b;
 }
 
@@ -184,8 +180,7 @@ void project(T *a, const T &b)
 {
     using Type = typename T::value_type;
     Type denom = math::dot(b, b);
-    if (denom == 0)
-        return;
+    if (denom == 0) return;
     *a = (math::dot(*a, b) / (f32)denom) * b;
 }
 
@@ -237,25 +232,55 @@ T normalize(T vec_or_quat)
     return vec_or_quat;
 }
 
+// Both args must be the same type - cast at the call site if they are not
+template<arithmetic_type T>
+constexpr T min(T lhs, T rhs)
+{
+    return (rhs < lhs) ? rhs : lhs;
+}
+
+template<arithmetic_type T>
+constexpr T max(T lhs, T rhs)
+{
+    return (lhs < rhs) ? rhs : lhs;
+}
+
+// Clamp val to the range [low, high]
+template<arithmetic_type T>
+constexpr T clamp(T val, T low, T high)
+{
+    return (val < low) ? low : ((high < val) ? high : val);
+}
+
+// Smallest element in cont - cont must not be empty
 template<class T>
 auto min_element(const T &cont)
 {
-    return *std::min_element(cont.begin(), cont.end());
+    auto iter = cont.begin();
+    auto best = iter;
+    for (++iter; iter != cont.end(); ++iter) {
+        if (*iter < *best) best = iter;
+    }
+    return *best;
 }
 
+// Largest element in cont - cont must not be empty
 template<class T>
 auto max_element(const T &cont)
 {
-    return *std::max_element(cont.begin(), cont.end());
+    auto iter = cont.begin();
+    auto best = iter;
+    for (++iter; iter != cont.end(); ++iter) {
+        if (*best < *iter) best = iter;
+    }
+    return *best;
 }
 
 template<class T>
 T minimums(T lhs_, const T &rhs_)
 {
-    for (s8 i{0}; i < lhs_.size(); ++i)
-    {
-        if (rhs_[i] < lhs_[i])
-            lhs_[i] = rhs_[i];
+    for (s8 i{0}; i < lhs_.size(); ++i) {
+        if (rhs_[i] < lhs_[i]) lhs_[i] = rhs_[i];
     }
     return lhs_;
 }
@@ -263,10 +288,8 @@ T minimums(T lhs_, const T &rhs_)
 template<class T>
 T maximums(T lhs_, const T &rhs_)
 {
-    for (s8 i{0}; i < lhs_.size(); ++i)
-    {
-        if (rhs_[i] > lhs_[i])
-            lhs_[i] = rhs_[i];
+    for (s8 i{0}; i < lhs_.size(); ++i) {
+        if (rhs_[i] > lhs_[i]) lhs_[i] = rhs_[i];
     }
     return lhs_;
 }
@@ -512,8 +535,7 @@ template<mat_type T, vec_type V>
 void compwise_mult_columns(T *lhs, const V &column_vec)
 {
     static_assert(T::size_ == V::size_);
-    for (s8 rowi{0}; rowi < T::size_; ++rowi)
-    {
+    for (s8 rowi{0}; rowi < T::size_; ++rowi) {
         for (s8 coli{0}; coli < T::size_; ++coli)
             (*lhs)[rowi][coli] *= column_vec[rowi];
     }
@@ -536,8 +558,7 @@ template<mat_type T, vec_type V>
 void compwise_div_columns(T *lhs, const V &column_vec)
 {
     static_assert(T::size_ == V::size_);
-    for (s8 rowi{0}; rowi < T::size_; ++rowi)
-    {
+    for (s8 rowi{0}; rowi < T::size_; ++rowi) {
         for (s8 coli{0}; coli < T::size_; ++coli)
             (*lhs)[rowi][coli] /= column_vec[rowi];
     }
@@ -547,8 +568,7 @@ template<vec_type V, mat_type T>
 void compwise_div_columns(const V &column_vec, T *rhs)
 {
     static_assert(T::size_ == V::size_);
-    for (s8 rowi{0}; rowi < T::size_; ++rowi)
-    {
+    for (s8 rowi{0}; rowi < T::size_; ++rowi) {
         for (s8 coli{0}; coli < T::size_; ++coli)
             (*rhs)[rowi][coli] = column_vec[rowi] / (*rhs)[rowi][coli];
     }
@@ -567,4 +587,4 @@ T compwise_div_columns(const V &column_vec, T rhs)
     compwise_div_columns(column_vec, &rhs);
     return rhs;
 }
-} // namespace math
+} // namespace nslib::math

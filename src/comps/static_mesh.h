@@ -16,8 +16,9 @@ struct static_mesh
 {
     COMP(STATIC_MESH)
     rid geom_id;
-    // Which layers this should be in
-    u32 layers;
+    // Viewports have a "layer_mask" with bits set - this static mesh will only be included in viewports that share at
+    // least one bit with layers.
+    u32 layers{1};
     array<material_subgeom_mapping> mat_mapping{};
     rdrawable_handle rhndl;
 };

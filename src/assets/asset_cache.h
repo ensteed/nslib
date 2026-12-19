@@ -391,7 +391,7 @@ void init_asset_pool(asset_pool<T, Ext> *pool, sizet memory_budget, u32 item_bud
     pool->frame_linear = upstream.frame_linear;
     pool->stack = upstream.stack;
     init_slot_pool(&pool->assets, item_budget, &pool->fl);
-    hmap_init(&pool->amap, &pool->fl, HMAP_DEFAULT_BUCKET_COUNT);
+    hmap_init(&pool->amap, &pool->fl, HMAP_DEFAULT_SLOT_COUNT);
     u32 entry_cnt = bitset_entry_count(item_budget);
     arr_init(&pool->dirty, &pool->fl, entry_cnt);
     arr_resize(&pool->dirty, entry_cnt);

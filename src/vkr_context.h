@@ -545,6 +545,10 @@ struct vkr_cfg
     // Array of device validation layer names
     const char *const *validation_layer_names;
     u32 validation_layer_count;
+
+    // Swapchain present mode. On: FIFO (always supported). Off: IMMEDIATE, then MAILBOX, then FIFO - the first one the
+    // surface supports is used.
+    b8 vsync{true};
 };
 
 struct vkr_context

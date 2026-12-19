@@ -216,8 +216,8 @@ VkRect2D get_vk_rect_from_normalized(const rect &norm, const uvec2 &dims)
             .y = (s32)math::round(norm.y * dims.y),
         },
         .extent{
-            std::clamp((u32)math::round(norm.w * dims.w), 0u, dims.w),
-            std::clamp((u32)math::round(norm.h * dims.h), 0u, dims.h),
+            math::clamp((u32)math::round(norm.w * dims.w), 0u, dims.w),
+            math::clamp((u32)math::round(norm.h * dims.h), 0u, dims.h),
         },
     };
 }
@@ -229,8 +229,8 @@ VkViewport get_vk_viewport(const rect &vp, const vec2 &depth_min_max)
         .y = vp.y,
         .width = vp.w,
         .height = vp.h,
-        .minDepth = std::clamp(depth_min_max.x, 0.0f, 1.0f),
-        .maxDepth = std::clamp(depth_min_max.y, 0.0f, 1.0f),
+        .minDepth = math::clamp(depth_min_max.x, 0.0f, 1.0f),
+        .maxDepth = math::clamp(depth_min_max.y, 0.0f, 1.0f),
     };
 }
 
@@ -241,8 +241,8 @@ VkViewport get_vk_viewport(const rect &norm_vp, const vec2 &depth_min_max, const
         .y = norm_vp.y * dims.y,
         .width = norm_vp.w * dims.w,
         .height = norm_vp.h * dims.h,
-        .minDepth = std::clamp(depth_min_max.x, 0.0f, 1.0f),
-        .maxDepth = std::clamp(depth_min_max.y, 0.0f, 1.0f),
+        .minDepth = math::clamp(depth_min_max.x, 0.0f, 1.0f),
+        .maxDepth = math::clamp(depth_min_max.y, 0.0f, 1.0f),
     };
 }
 
@@ -396,8 +396,8 @@ vk_format_info get_vk_format_info(VkFormat format)
 sizet calculate_vk_image_size(const vk_format_info &info, u32 width, u32 height, u32 mip_level, u32 layer_count)
 {
     // Calculate mip dimensions (clamped to 1)
-    u32 mip_width = std::max(1u, width >> mip_level);
-    u32 mip_height = std::max(1u, height >> mip_level);
+    u32 mip_width = math::max(1u, width >> mip_level);
+    u32 mip_height = math::max(1u, height >> mip_level);
 
     // Calculate how many blocks are needed to cover this mip level
     u32 num_blocks_x = (mip_width + info.block_width - 1) / info.block_width;

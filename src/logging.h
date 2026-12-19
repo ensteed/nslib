@@ -11,8 +11,27 @@
 #define elog(...) nslib::lprint(nslib::GLOBAL_LOGGER, nslib::LOG_ERROR, __FILE__, __func__, __LINE__, __VA_ARGS__)
 #define clog(...) nslib::lprint(nslib::GLOBAL_LOGGER, nslib::LOG_CRITICAL, __FILE__, __func__, __LINE__, __VA_ARGS__)
 
+#define wlog_once(...)                                                                                                                     \
+    do {                                                                                                                                   \
+        static b8 wlogged_ = false;                                                                                                        \
+        if (!wlogged_) {                                                                                                                   \
+            wlogged_ = true;                                                                                                               \
+            wlog(__VA_ARGS__);                                                                                                             \
+        }                                                                                                                                  \
+    } while (0)
+
+#define elog_once(...)                                                                                                                     \
+    do {                                                                                                                                   \
+        static b8 elogged_ = false;                                                                                                        \
+        if (!elogged_) {                                                                                                                   \
+            elogged_ = true;                                                                                                               \
+            elog(__VA_ARGS__);                                                                                                             \
+        }                                                                                                                                  \
+    } while (0)
+
 struct tm;
-namespace nslib {
+namespace nslib
+{
 struct logging_ctxt;
 
 dllapi extern logging_ctxt *GLOBAL_LOGGER;

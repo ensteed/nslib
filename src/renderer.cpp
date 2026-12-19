@@ -276,8 +276,8 @@ intern void init_resource_target_registry(rresource_target_registry *reg, mem_ar
     // We reserve the first render texture target as the swapchain image - and update the current fif texture to
     // reference the swapchain image at the start of every frame once we acquire it.
     auto swapchain = acquire_slot(&reg->textures);
-    strcpy(swapchain.item->name, "swapchain");
-    auto swap_id = make_rid("swapchain");
+    strcpy(swapchain.item->name, SWAPCHAIN_NAME);
+    auto swap_id = SWAPCHAIN_ID;
     reg->swapchain = swapchain.hndl;
     hmap_insert(&reg->texture_id_map, swap_id, swapchain.hndl);
 }
@@ -935,13 +935,13 @@ intern constexpr s64 WINDOW_RESIZE_DEBOUNCE_NS = 50000000;
 intern bool window_resize_continue_check(renderer *rndr)
 {
     if (test_flags(rndr->flags, RENDERER_FLAG_WINDOW_RESIZED)) {
-        rndr->swapchain_resize_deadline = ptimer_elapsed_dt(&rndr->pt) + WINDOW_RESIZE_DEBOUNCE_NS;
+        rndr->swapchain_resize_deadline = stopwatch_elapsed_dt(&rndr->sw) + WINDOW_RESIZE_DEBOUNCE_NS;
         unset_flags(rndr->flags, RENDERER_FLAG_WINDOW_RESIZED);
-        // Save ourselves a ptimer_elapsed_call here.. yay im so awesome
+        // Save ourselves a stopwatch_elapsed_dt call here.. yay im so awesome
         return false;
     }
     if (rndr->swapchain_resize_deadline > 0) {
-        if (ptimer_elapsed_dt(&rndr->pt) < rndr->swapchain_resize_deadline) return false;
+        if (stopwatch_elapsed_dt(&rndr->sw) < rndr->swapchain_resize_deadline) return false;
         // If the window is minimized, don't render
         if (rndr->window_pixel_size.w == 0 || rndr->window_pixel_size.h == 0) return false;
         handle_window_resize(rndr);
@@ -1662,13 +1662,13 @@ u8 begin_render_frame(renderer *rndr)
     // wouldn't work because the queue submit would never fire as it depends on this image available semaphore.
     // At least.. i think?
     if (vk_res == VK_ERROR_OUT_OF_DATE_KHR) {
-        rndr->swapchain_resize_deadline = ptimer_elapsed_dt(&rndr->pt) + WINDOW_RESIZE_DEBOUNCE_NS;
+        rndr->swapchain_resize_deadline = stopwatch_elapsed_dt(&rndr->sw) + WINDOW_RESIZE_DEBOUNCE_NS;
         return INVALID_U8_IDX;
     }
     asrt(vk_res == VK_SUCCESS || vk_res == VK_SUBOPTIMAL_KHR);
 
     // Split now that we have no more early returns
-    ptimer_split(&rndr->pt);
+    stopwatch_split(&rndr->sw);
 
     // Reset command pool
     for (u32 ti = 0; ti < cur_fif->thread_pools.size; ++ti) {
@@ -1752,7 +1752,7 @@ bool end_render_frame(rmanifest *m)
     // This purely helps with smoothness - it works fine without recreating the swapchain here and instead doing it on
     // the next frame, but it seems to resize more smoothly doing it here
     if (vk_res == VK_ERROR_OUT_OF_DATE_KHR || vk_res == VK_SUBOPTIMAL_KHR) {
-        m->rndr->swapchain_resize_deadline = ptimer_elapsed_dt(&m->rndr->pt) + WINDOW_RESIZE_DEBOUNCE_NS;
+        m->rndr->swapchain_resize_deadline = stopwatch_elapsed_dt(&m->rndr->sw) + WINDOW_RESIZE_DEBOUNCE_NS;
         if (vk_res == VK_SUBOPTIMAL_KHR) {
             ++m->rndr->finished_frames;
         }
@@ -2316,7 +2316,17 @@ rbuffer_target_handle find_rbuffer_target(renderer *rndr, rid id)
 }
 
 #ifdef USE_IMGUI
-void init_imgui(renderer *rndr, const rbp_pass &pass, void *window)
+void set_imgui_scale(f32 content_scale)
+{
+    // Reset to defaults first - ScaleAllSizes multiplies whatever is there so it would compound across calls
+    ImGuiStyle &style = ImGui::GetStyle();
+    style = ImGuiStyle();
+    ImGui::StyleColorsDark(&style);
+    style.ScaleAllSizes(content_scale);
+    ImGui::GetIO().FontGlobalScale = content_scale;
+}
+
+void init_imgui(renderer *rndr, const rbp_pass &pass, void *window, f32 content_scale)
 {
     auto dev = &rndr->vk.inst.device;
     init_mutex(&IMGUI_MEM_MUTEX);
@@ -2329,9 +2339,7 @@ void init_imgui(renderer *rndr, const rbp_pass &pass, void *window)
 
     ImGui::SetAllocatorFunctions(imgui_mem_alloc, imgui_mem_free, &rndr->imgui.fl);
     rndr->imgui.ctxt = ImGui::CreateContext();
-    ImGui::StyleColorsDark();
-    auto &io = ImGui::GetIO();
-    io.FontGlobalScale = get_window_display_scale(window);
+    set_imgui_scale(content_scale);
 
     vkr_desc_cfg cfg{};
     cfg.max_sets = 1;
@@ -2409,7 +2417,7 @@ bool init_renderer(renderer *rndr, const renderer_cfg &p)
     rndr->mmax = p.mcounts;
     rndr->pf_arena = p.platform;
     rndr->thread_idx = p.thread_idx;
-    rndr->pt = *p.pform_timer;
+    rndr->sw = *p.pf_sw;
 
     // We temporarily set our renderer thread idx, then restore it at end of function
     u8 cached_thread_idx = vkr_get_vk_thread_idx();
@@ -2437,7 +2445,8 @@ bool init_renderer(renderer *rndr, const renderer_cfg &p)
                  .device_extension_names = DEVICE_EXTENSIONS,
                  .device_extension_count = ARR_SIZE(DEVICE_EXTENSIONS),
                  .validation_layer_names = VALIDATION_LAYERS,
-                 .validation_layer_count = VALIDATION_LAYER_COUNT};
+                 .validation_layer_count = VALIDATION_LAYER_COUNT,
+                 .vsync = p.vsync};
     s32 result = vkr_init(&vkii, &rndr->vk, rndr->window_pixel_size, p.win_hndl);
     if (result != err_code::VKR_NO_ERROR) goto failure;
 

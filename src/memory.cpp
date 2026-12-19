@@ -190,7 +190,7 @@ intern void *mem_free_list_alloc(mem_arena *arena, sizet size, sizet alignment_p
     ((alloc_header *)header_addr)->algn_padding = alignment_padding;
 
     arena->used += required_size;
-    arena->peak = std::max(arena->peak, arena->used);
+    arena->peak = math::max(arena->peak, arena->used);
 
 #if DO_DEBUG_FL_ALLOC
     dlog("Blck:%p Hdr:%p Dptr:%p RqstS:%lu RqrdS:%lu BlkSz:%lu AlgnPdng:%lu Pdng:%lu Mused:%lu Rest:%lu",
@@ -286,7 +286,7 @@ intern void *mem_pool_alloc(mem_arena *arena)
     mem_node *free_pos = ll_pop_front(&arena->mpool.free_list);
     asrt(free_pos);
     arena->used += arena->mpool.chunk_size;
-    arena->peak = std::max(arena->peak, arena->used);
+    arena->peak = math::max(arena->peak, arena->used);
     return (void *)free_pos;
 }
 
@@ -319,7 +319,7 @@ intern void *mem_stack_alloc(mem_arena *arena, sizet size, sizet alignment)
 
     arena->mstack.offset += (padding + size);
     arena->used = arena->mstack.offset;
-    arena->peak = std::max(arena->peak, arena->used);
+    arena->peak = math::max(arena->peak, arena->used);
 
 #if DO_DEBUG_STACK_ALLOC
     dlog("ptr:%p rqst:%lu pdg:%lu blk:%lu used:%lu", (void *)next_addr, size, padding, padding + size, arena->used);
@@ -376,7 +376,7 @@ intern void *mem_linear_alloc(mem_arena *arena, sizet size, sizet alignment)
     arena->mlin.offset += padding + size;
     sizet next_addr = hdr_address + header_size;
     arena->used = arena->mlin.offset;
-    arena->peak = std::max(arena->peak, arena->used);
+    arena->peak = math::max(arena->peak, arena->used);
 
 #if DO_DEBUG_LINEAR_ALLOC
     dlog("Dptr:%p BlckS:%lu Mused:%lu", (void *)next_addr, padding + size, arena->used);

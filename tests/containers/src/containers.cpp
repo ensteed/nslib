@@ -104,7 +104,7 @@ void test_hmap_basic_api()
     asrt(hmap_rbegin(&hm) == nullptr);
 
     asrt(hmap_load_factor(&hm, 0) == 0.0f);
-    asrt(hmap_current_load_factor(&hm, 0) == 0.0f);
+    asrt(hmap_current_load_factor(&hm) == 0.0f);
 
     for (u32 i = 0; i < 6; ++i) {
         auto ins = hmap_insert(&hm, (u32)i, (s32)(i * 10));

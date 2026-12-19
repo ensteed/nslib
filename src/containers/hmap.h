@@ -5,7 +5,7 @@
 
 namespace nslib
 {
-constexpr inline sizet HMAP_DEFAULT_BUCKET_COUNT = 16;
+constexpr inline sizet HMAP_DEFAULT_SLOT_COUNT = 16;
 constexpr inline float HMAP_DEFAULT_LOAD_FACTOR = HASH_TABLE_DEFAULT_LOAD_FACTOR;
 
 template<typename Key, typename Val, auto HashF = hash_type_default<Key>>
@@ -27,8 +27,8 @@ struct hmap_item
     Val val{};
 };
 
-// Because hmap uses arrays as its memory management, all of the default dtor/copy ctor, assignment operator, etc
-// should work just fine
+// See hash_table for the layout and pointer validity rules. All of the hmap storage lives in arrays, so the default
+// dtor/copy ctor, assignment operator, etc should work just fine
 template<typename Key, typename Val, auto HashF = hash_type_default<Key>>
 using hmap = hash_table<hmap_item<Key, Val, HashF>>;
 
@@ -57,6 +57,7 @@ void set_hash_table_item_value(hmap_item<Key, Val, HashF> &item, const Key &k, c
     item.val = val;
 }
 
+// Log every item followed by every slot (probe distance, fingerprint and item index)
 template<typename Key, typename Val, auto HashF>
 void hmap_print_internal(const hmap<Key, Val, HashF> *hm)
 {
@@ -72,14 +73,15 @@ void hmap_print_internal(const hmap<Key, Val, HashF> *hm)
     }
 }
 
+// initial_capacity is the slot count, not the item count - the map holds initial_capacity * load factor items before
+// it grows
 template<typename Key, typename Val, auto HashF>
-void hmap_init(hmap<Key, Val, HashF> *hm,
-               mem_arena *arena,
-               sizet initial_capacity = HMAP_DEFAULT_BUCKET_COUNT)
+void hmap_init(hmap<Key, Val, HashF> *hm, mem_arena *arena, sizet initial_capacity = HMAP_DEFAULT_SLOT_COUNT)
 {
     hash_table_init(hm, arena, initial_capacity, HMAP_DEFAULT_LOAD_FACTOR);
 }
 
+// Rebuild the slot array with at least new_size slots - items are not moved so item pointers stay valid
 template<typename Key, typename Val, auto HashF>
 void hmap_rehash(hmap<Key, Val, HashF> *hm, sizet new_size)
 {
@@ -93,7 +95,7 @@ float hmap_load_factor(const hmap<Key, Val, HashF> *hm, sizet hm_entry_count)
 }
 
 template<typename Key, typename Val, auto HashF>
-float hmap_current_load_factor(const hmap<Key, Val, HashF> *hm, sizet hm_entry_count)
+float hmap_current_load_factor(const hmap<Key, Val, HashF> *hm)
 {
     return hash_table_current_load_factor(hm);
 }
@@ -105,15 +107,17 @@ sizet hmap_count(const hmap<Key, Val, HashF> *hm)
 }
 
 // Erase item and return the item now occupying its position, or null if it was the last item. Erasing moves the last
-// item in to the erased slot, so pointers to the erased item and to the last item are invalidated - all others stay
-// valid. Iterating forward and continuing from the returned pointer visits every remaining item exactly once.
+// item in to the erased item's position, so pointers to the erased item and to the last item are invalidated - all
+// others stay valid. Iterating forward and continuing from the returned pointer visits every remaining item exactly
+// once.
 template<typename Key, typename Val, auto HashF>
 hmap<Key, Val, HashF>::iterator hmap_erase(hmap<Key, Val, HashF> *hm, typename hmap<Key, Val, HashF>::iterator item)
 {
     return hash_table_erase(hm, item);
 }
 
-// Remove the entry for key k from the map. If val is not null, fill it with the value of the item removed.
+// Remove the entry for key k from the map, returning false if there was no entry. If val is not null, fill it with
+// the value of the item removed.
 // NOTE: see hmap_erase for pointer invalidation.
 template<typename Key, typename Val, auto HashF>
 bool hmap_remove(hmap<Key, Val, HashF> *hm, const Key &k, Val *val = nullptr)
@@ -129,6 +133,8 @@ bool hmap_remove(hmap<Key, Val, HashF> *hm, const Key &k, Val *val = nullptr)
     return false;
 }
 
+// Insert an item for key k and return it. If the key already exists, overwrite and return it when set_if_exists is
+// true, otherwise leave it alone and return null. The map must be initialized.
 template<typename Key, typename Val, auto HashF>
 hmap<Key, Val, HashF>::iterator hmap_insert_or_set(hmap<Key, Val, HashF> *hm, const Key &k, const Val &val, bool set_if_exists)
 {
@@ -136,7 +142,7 @@ hmap<Key, Val, HashF>::iterator hmap_insert_or_set(hmap<Key, Val, HashF> *hm, co
 }
 
 // Insert a new item into the map. If the key already exists, return null. If the key does not exist, insert it and
-// return the inserted item
+// return the inserted item. Inserting can grow the map and invalidate all item pointers.
 template<typename Key, typename Val, auto HashF>
 hmap<Key, Val, HashF>::iterator hmap_insert(hmap<Key, Val, HashF> *hm, const Key &k, const Val &val)
 {
@@ -163,13 +169,12 @@ sizet hmap_insert(hmap<Key, Val, HashF> *dest, const hmap<Key, Val, HashF> *src,
     return cnt;
 }
 
-// Insert a new item into the map. If the key already exists, set the value and return the item. If the key does not
-// exist, create it. This may increase the hmap capacity and rehash if the new size is greater
+// Set the value for key k, inserting the key if it does not exist, and return the item - never null. Inserting a new
+// key can grow the map and invalidate all item pointers - overwriting an existing key does not.
 template<typename Key, typename Val, auto HashF>
-void hmap_set(hmap<Key, Val, HashF> *hm, const Key &k, const Val &val)
+hmap<Key, Val, HashF>::iterator hmap_set(hmap<Key, Val, HashF> *hm, const Key &k, const Val &val)
 {
-    auto result = hmap_insert_or_set(hm, k, val, true);
-    asrt(result);
+    return hmap_insert_or_set(hm, k, val, true);
 }
 
 // Call hmap_set for all items in src on dest.
@@ -183,7 +188,8 @@ void hmap_set(hmap<Key, Val, HashF> *dest, const hmap<Key, Val, HashF> *src)
     }
 }
 
-// Find the item under key k and return it, if nothing is found then create a default constructed item and return it
+// Find the item under key k and return it, if nothing is found then insert a default constructed val under k and
+// return that. Inserting can grow the map and invalidate all item pointers.
 template<typename Key, typename Val, auto HashF>
 hmap<Key, Val, HashF>::iterator hmap_find_or_insert(hmap<Key, Val, HashF> *hm, const Key &k)
 {

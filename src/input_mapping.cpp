@@ -8,9 +8,9 @@
 namespace nslib
 {
 
-// The default bucket count of new keymaps/function maps
-constexpr const sizet DEFAULT_KEYMAP_BUCKET_COUNT = 64;
-constexpr const sizet DEFAULT_FUNCMAP_BUCKET_COUNT = 64;
+// The default slot count of new keymaps/function maps
+constexpr const sizet DEFAULT_KEYMAP_SLOT_COUNT = 64;
+constexpr const sizet DEFAULT_FUNCMAP_SLOT_COUNT = 64;
 
 bool operator==(const input_keymap_entry &lhs, const input_keymap_entry &rhs)
 {
@@ -45,7 +45,7 @@ void init_keymap(input_keymap *km, const char *name, mem_arena *arena)
     asrt(km);
     asrt(name);
     km->name = string(arena, name);
-    hmap_init(&km->hm, arena, DEFAULT_KEYMAP_BUCKET_COUNT);
+    hmap_init(&km->hm, arena, DEFAULT_KEYMAP_SLOT_COUNT);
 }
 
 void terminate_keymap(input_keymap *km)
@@ -58,7 +58,7 @@ void terminate_keymap(input_keymap *km)
 void init_keymap_stack(input_keymap_stack *stack, mem_arena *arena)
 {
     asrt(stack);
-    hmap_init(&stack->trigger_funcs, arena, DEFAULT_FUNCMAP_BUCKET_COUNT);
+    hmap_init(&stack->trigger_funcs, arena, DEFAULT_FUNCMAP_SLOT_COUNT);
     hmap_init(&stack->cur_pressed, arena);
 }
 

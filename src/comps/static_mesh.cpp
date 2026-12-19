@@ -26,8 +26,9 @@ void update_static_meshes(static_mesh_tbl *tbl)
             u64 flag = make_flag<u64>(bit);
             asrt(comp_i < tbl->entries.size);
 
-            // TODO: We need to make this keep meshes with unresolved refs dirty maybe
-            // Mark render update
+            auto sm = get_static_mesh(tbl, comp_i);
+            sm->step_updated = *tbl->st.cur_step;
+            bitset_set_bit(comp_i, tbl->sys.render_dirty.data);
             unset_flags(word, flag);
         }
         tbl->st.dirty[i] = word;

@@ -1,6 +1,6 @@
 #pragma once
 #include "memory.h"
-#include "profile_timer.h"
+#include "stopwatch.h"
 #include "math/vector2.h"
 #include "containers/array.h"
 #include "util.h"
@@ -34,11 +34,13 @@ enum file
 
 } // namespace err_code
 
+// These match the SDL3 SDL_WINDOW_* values bit for bit - they are passed straight through to SDL
 enum platform_window_flags
 {
     WINDOW_FULLSCREEN = 1u << 0,
     WINDOW_OPENGL = 1u << 1,
-    WINDOW_SHOWN = 1u << 2,
+    // Window is occluded - state flag set by the platform, not something to request at creation
+    WINDOW_OCCLUDED = 1u << 2,
     WINDOW_HIDDEN = 1u << 3,
     WINDOW_BORDERLESS = 1u << 4,
     WINDOW_RESIZABLE = 1u << 5,
@@ -47,18 +49,21 @@ enum platform_window_flags
     WINDOW_MOUSE_GRABBED = 1u << 8,
     WINDOW_INPUT_FOCUS = 1u << 9,
     WINDOW_MOUSE_FOCUS = 1u << 10,
-    WINDOW_FOREIGN = 1u << 11,
-    WINDOW_FULLSCREEN_DESKTOP = (WINDOW_FULLSCREEN | (1u << 12)),
-    // On macOS NSHighResolutionCapable must be set true in the application's Info.plist for this to have any effect.
-    WINDOW_ALLOW_HIGHDPI = 1u << 13,
+    // Window not created by SDL
+    WINDOW_EXTERNAL = 1u << 11,
+    WINDOW_MODAL = 1u << 12,
+    // Request a full density framebuffer where the display's pixel density is above 1 (macOS, Wayland with scaling)
+    WINDOW_HIGH_PIXEL_DENSITY = 1u << 13,
     // Has mouse captured (unrelated to MOUSE_GRABBED)
     WINDOW_MOUSE_CAPTURE = 1u << 14,
-    WINDOW_ALWAYS_ON_TOP = 1u << 15,
-    WINDOW_SKIP_TASKBAR = 1u << 16,
+    WINDOW_MOUSE_RELATIVE_MODE = 1u << 15,
+    WINDOW_ALWAYS_ON_TOP = 1u << 16,
     WINDOW_UTILITY = 1u << 17,
     WINDOW_TOOLTIP = 1u << 18,
     WINDOW_POPUP_MENU = 1u << 19,
     WINDOW_KEYBOARD_GRABBED = 1u << 20,
+    // Fill document mode (Emscripten only)
+    WINDOW_FILL_DOCUMENT = 1u << 21,
     // Usable for Vulkan surface
     WINDOW_VULKAN = 1u << 28,
     // Usable for Metal view
@@ -86,6 +91,8 @@ enum platform_window_event_type
     EVENT_TYPE_WINDOW_MOUSE_ENTER,
     EVENT_TYPE_WINDOW_FULLSCREEN,
     EVENT_TYPE_WINDOW_VIEWSTATE,
+    EVENT_TYPE_WINDOW_DISPLAY_CHANGED,
+    EVENT_TYPE_WINDOW_DISPLAY_SCALE_CHANGED,
     EVENT_TYPE_WINDOW_VISIBILITY
 };
 
@@ -295,14 +302,11 @@ struct platform_ctxt
 {
     u32 init_flags;
     void *win_hndl{};
-    f32 display_scale{};
+    s64 refresh_interval{};
 
-    profile_timepoints time_pts{};
+    stopwatch sw{};
     platform_frame_event_queue feventq{};
 
-#if defined(PROFILING_ENABLED)
-    profiling_context profiling_contexts[PROFILE_CONTEXT_COUNT];
-#endif
     mem_arena_group arenas{};
     u32 finished_frames{0};
     char **argv{};
@@ -321,7 +325,7 @@ struct platform_file_err_desc
 struct platform_window_init_info
 {
     u32 win_flags{};
-    svec2 resolution;
+    svec2 size;
     const char *title;
 };
 
@@ -349,11 +353,11 @@ void *platform_realloc(void *ptr, sizet byte_size);
 void platform_free(void *block);
 
 void begin_platform_frame(platform_ctxt *ctxt);
-void end_platform_frame(platform_ctxt *ctxt);
+void end_platform_frame(platform_ctxt *ctxt, s64 max_frame_ns);
 
 void set_platform_sdl_event_hook(void *window, const platform_sdl_event_hook &hook);
 
-void *create_window(const platform_window_init_info *pf_config, float *display_scale = nullptr);
+void *create_window(const platform_window_init_info *pf_config);
 
 // Get the window size in screen coords
 svec2 get_window_size(void *window_hndl);
@@ -364,7 +368,21 @@ svec2 get_window_pixel_size(void *window_hndl);
 // Get the window position in screen coords
 svec2 get_window_pos(void *window_hndl);
 
-// Get the window scale for the display it is on at the time of this call
+// Window refresh interval in ns
+s64 get_window_refresh_interval_ns(void *window_hndl);
+
+// The three window scale values below are not cached - they can change when the window moves to another display or
+// the user changes OS settings (EVENT_TYPE_WINDOW_DISPLAY_SCALE_CHANGED), so query them when needed.
+
+// Content scale of the display the window is on - how much to enlarge things measured in window coords (window size,
+// and UI that works in window coords like imgui). Carries the OS scale on Windows/X11 and is 1 on macOS/Wayland.
+f32 get_window_content_scale(void *window_hndl);
+
+// Framebuffer pixels per window coord - multiply window coords (mouse pos) by this to get pixels. Carries the OS scale
+// on macOS/Wayland when WINDOW_HIGH_PIXEL_DENSITY is set and is 1 on Windows/X11.
+f32 get_window_pixel_density(void *window_hndl);
+
+// Pixel density * content scale - how much to enlarge UI that is laid out directly in framebuffer pixels
 f32 get_window_display_scale(void *window_hndl);
 
 // Get a pointer to the window from the id

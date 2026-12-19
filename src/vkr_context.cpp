@@ -923,7 +923,7 @@ int vkr_init_swapchain(vkr_swapchain *sw_info, vkr_context *vk, const svec2 &win
     swap_create.clipped = VK_TRUE;
     swap_create.oldSwapchain = VK_NULL_HANDLE;
     // Ideally we want as many swapchain images as frames in flight, but if that is not available, then we can make due
-    swap_create.minImageCount = std::max((u32)VKR_MAX_FIF, swap_support.capabilities.minImageCount);
+    swap_create.minImageCount = math::max((u32)VKR_MAX_FIF, swap_support.capabilities.minImageCount);
     if (swap_support.capabilities.maxImageCount != 0 && swap_support.capabilities.maxImageCount < swap_create.minImageCount) {
         swap_create.minImageCount = swap_support.capabilities.maxImageCount;
     }
@@ -952,22 +952,35 @@ int vkr_init_swapchain(vkr_swapchain *sw_info, vkr_context *vk, const svec2 &win
     swap_create.imageFormat = swap_support.formats[desired_format_ind].format;
     swap_create.imageColorSpace = swap_support.formats[desired_format_ind].colorSpace;
 
-    // If mailbox is available then use it, otherwise use fifo
+    // FIFO is the only present mode the spec guarantees, so vsync on just uses it. With vsync off we take IMMEDIATE if
+    // the surface supports it, then MAILBOX, and are left with FIFO if it supports neither.
     swap_create.presentMode = VK_PRESENT_MODE_FIFO_KHR;
-    for (int i = 0; i < swap_support.present_modes.size; ++i) {
-        if (swap_support.present_modes[i] == VK_PRESENT_MODE_MAILBOX_KHR) {
-            swap_create.presentMode = swap_support.present_modes[i];
-            break;
+    if (!vk->cfg.vsync) {
+        const VkPresentModeKHR vsync_off_order[] = {VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_MAILBOX_KHR};
+        b8 found_mode = false;
+        for (u32 pref_i = 0; pref_i < 2 && !found_mode; ++pref_i) {
+            for (sizet i = 0; i < swap_support.present_modes.size; ++i) {
+                if (swap_support.present_modes[i] == vsync_off_order[pref_i]) {
+                    swap_create.presentMode = vsync_off_order[pref_i];
+                    found_mode = true;
+                    break;
+                }
+            }
         }
     }
+    ilog("Present mode: %s (vsync %s)",
+         swap_create.presentMode == VK_PRESENT_MODE_FIFO_KHR
+             ? "FIFO"
+             : (swap_create.presentMode == VK_PRESENT_MODE_MAILBOX_KHR ? "MAILBOX" : "IMMEDIATE"),
+         vk->cfg.vsync ? "on" : "off");
 
     // Setting the exten from caps is idea as it will match what the driver expects best - but on windows it sometimes
     // will be uint max to say basically, choose whatever you want.. so in that case we choose based on the window
     swap_create.imageExtent = swap_support.capabilities.currentExtent;
     if (swap_create.imageExtent.width == UINT_MAX || swap_create.imageExtent.height == UINT_MAX) {
-        swap_create.imageExtent.width = std::clamp(
+        swap_create.imageExtent.width = math::clamp(
             (u32)window_pixel_size.w, swap_support.capabilities.minImageExtent.width, swap_support.capabilities.maxImageExtent.width);
-        swap_create.imageExtent.height = std::clamp(
+        swap_create.imageExtent.height = math::clamp(
             (u32)window_pixel_size.h, swap_support.capabilities.minImageExtent.height, swap_support.capabilities.maxImageExtent.height);
     }
 

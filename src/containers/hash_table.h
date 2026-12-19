@@ -17,8 +17,11 @@ constexpr inline u32 HASH_SLOT_FP_MASK = 0xFFu;
 struct hash_slot
 {
     u32 dist_and_fp{};
+    // Index of the item in the items array - meaningless when dist_and_fp is zero
     u32 idx{};
 };
+
+// Signature for Item::hashf - takes the key and the table's two seeds
 
 template<class Key>
 using hash_func = u64(const Key &, u64, u64);
@@ -201,12 +204,16 @@ bool hash_table_should_rehash_on_insert(const hash_table<Item> *hc)
     return hc->items.size >= hc->grow_at;
 }
 
+// Insert an item for key k and return it. If the key already exists the item is overwritten and returned when
+// set_if_exists is true, otherwise nothing changes and null is returned - so with set_if_exists this never returns
+// null. The table must be initialized (asserted).
+//
+// Inserting a new key can grow the items array and invalidate all item pointers. Overwriting an existing key never
+// moves items, though the slot array may still grow since the grow check happens before the key lookup.
 template<typename Item, typename Key, typename Val>
 typename hash_table<Item>::iterator hash_table_insert_or_set(hash_table<Item> *hc, const Key &k, const Val &val, bool set_if_exists)
 {
-    if (hc->slots.size == 0) {
-        return nullptr;
-    }
+    asrt(hc->slots.size != 0);
     if (hash_table_should_rehash_on_insert(hc)) {
         hash_table_rehash(hc, hc->slots.size * 2);
     }
@@ -239,6 +246,9 @@ typename hash_table<Item>::iterator hash_table_insert_or_set(hash_table<Item> *h
     return item;
 }
 
+// Seeds the hash and allocates the slot and items arrays from arena. initial_capacity is the slot count (see
+// hash_table_rehash for how it is rounded), not the item count - the table holds slot count * load_factor items before
+// it grows. A load_factor outside of (0, 1] falls back to the default.
 template<typename Item>
 void hash_table_init(hash_table<Item> *hc, mem_arena *arena, sizet initial_capacity, float load_factor)
 {
@@ -254,6 +264,7 @@ void hash_table_init(hash_table<Item> *hc, mem_arena *arena, sizet initial_capac
     arr_reserve(&hc->items, hc->grow_at);
 }
 
+// The load factor the table would have with entry_count items in its current slot array
 template<typename Item>
 float hash_table_load_factor(const hash_table<Item> *hc, sizet entry_count)
 {
@@ -343,6 +354,7 @@ bool hash_table_empty(const hash_table<Item> *hc)
     return hc->items.size == 0;
 }
 
+// Remove all items. Keeps the slot count and the items array capacity.
 template<typename Item>
 void hash_table_clear(hash_table<Item> *hc)
 {
@@ -350,6 +362,9 @@ void hash_table_clear(hash_table<Item> *hc)
     arr_clear_to(&hc->slots, hash_slot{});
 }
 
+// Iteration walks the dense items array in insertion order (erase disturbs the order since it moves the last item).
+// begin/rbegin return null for an empty table, and next/prev return null once they walk off either end. Passing null
+// to next/prev starts over from begin/rbegin.
 template<typename Item>
 typename hash_table<Item>::iterator hash_table_begin(hash_table<Item> *hc)
 {

@@ -790,19 +790,19 @@ intern void update_transform_bitset(array<u64> *bitset,
 intern void update_ssbo_blocks(rmanifest *m)
 {
     // Update frame SSBO data
-    s64 render_elapsed_ns = ptimer_elapsed_dt(&m->rndr->pt);
+    s64 render_elapsed_ns = stopwatch_elapsed_dt(&m->rndr->sw);
     s64 sim_elapsed_ns = m->sim_step * m->sim_dt_ns;
     per_frame_render_data fd{.sim_elapsed = NSEC_TO_SEC(sim_elapsed_ns),
                              .sim_dt = (f32)NSEC_TO_SEC(m->sim_dt_ns),
                              .sim_frame_count = m->sim_step + 1,
                              .render_elapsed = NSEC_TO_SEC(render_elapsed_ns),
-                             .render_dt = m->rndr->pt.dt,
+                             .render_dt = m->rndr->sw.dt,
                              .render_frame_count = m->rndr->finished_frames + 1};
     auto frame_ubo = &m->rndr->desc_info.frame_ubo;
     auto ssbo_block = get_ssbo_item_block(0, m->fif, frame_ubo->d);
     asrt(frame_ubo->fill_block_func);
     frame_ubo->fill_block_func(ssbo_block, fd, m->ssbo_user_data);
-    f32 alpha = std::clamp((f64)(render_elapsed_ns - m->sim_step_anchor_ns) / (f64)m->sim_dt_ns, 0.0, 1.0);
+    f32 alpha = math::clamp((f64)(render_elapsed_ns - m->sim_step_anchor_ns) / (f64)m->sim_dt_ns, 0.0, 1.0);
 
     // Transform blocks - settle first then dirty
     auto tssbo = &m->rndr->desc_info.transform_ssbo;

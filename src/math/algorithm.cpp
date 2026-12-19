@@ -6,7 +6,7 @@ namespace nslib::math
 
 bool fequals(float left, float right, float eps)
 {
-    return (std::abs(left - right) < eps);
+    return (math::abs(left - right) < eps);
 }
 
 double round_decimal(double to_round, s8 decimal_places)
@@ -15,7 +15,7 @@ double round_decimal(double to_round, s8 decimal_places)
     for (s8 i{0}; i < decimal_places; ++i)
         mult *= 10;
     to_round *= mult;
-    to_round = std::round(to_round);
+    to_round = math::round(to_round);
     to_round *= (1.0 / mult);
     return to_round;
 }

@@ -175,10 +175,35 @@ intern void log_display_info()
     }
 }
 
-f32 get_window_display_scale(void *window_hndl)
+f32 get_window_content_scale(void *window_hndl)
 {
     auto disp_id = SDL_GetDisplayForWindow((SDL_Window *)window_hndl);
-    return SDL_GetDisplayContentScale(disp_id);
+    f32 scale = SDL_GetDisplayContentScale(disp_id);
+    if (scale <= 0.0f) {
+        log_any_sdl_error();
+        return 1.0f;
+    }
+    return scale;
+}
+
+f32 get_window_pixel_density(void *window_hndl)
+{
+    f32 density = SDL_GetWindowPixelDensity((SDL_Window *)window_hndl);
+    if (density <= 0.0f) {
+        log_any_sdl_error();
+        return 1.0f;
+    }
+    return density;
+}
+
+f32 get_window_display_scale(void *window_hndl)
+{
+    f32 scale = SDL_GetWindowDisplayScale((SDL_Window *)window_hndl);
+    if (scale <= 0.0f) {
+        log_any_sdl_error();
+        return 1.0f;
+    }
+    return scale;
 }
 
 intern u32 get_sdl_window_flags(u32 platform_win_flags)
@@ -272,9 +297,9 @@ intern void handle_sdl_mbutton_event(platform_ctxt *ctxt, platform_input_event *
     event->keymods = map_sdl_mods(SDL_GetModState());
     event->mbutton_mask = map_sdl_mouse_state(SDL_GetMouseState(nullptr, nullptr));
 
-    vec2 win_sz = get_window_pixel_size(get_window(ev.windowID));
+    vec2 win_sz = get_window_pixel_size(ctxt->win_hndl);
     event->mbutton.action = (ev.down) ? INPUT_ACTION_PRESS : INPUT_ACTION_RELEASE;
-    event->mbutton.mpos = {ev.x, ev.y};
+    event->mbutton.mpos = vec2{ev.x, ev.y} * get_window_pixel_density(ctxt->win_hndl);
     event->mbutton.norm_mpos = event->mbutton.mpos / win_sz;
     event->mbutton.mouse_id = ev.which;
 }
@@ -288,10 +313,11 @@ intern void handle_sdl_mmotion_event(platform_ctxt *ctxt, platform_input_event *
     event->keymods = map_sdl_mods(SDL_GetModState());
     event->mbutton_mask = map_sdl_mouse_state(SDL_GetMouseState(nullptr, nullptr));
 
-    vec2 win_sz = get_window_pixel_size(get_window(ev.windowID));
-    event->mmotion.mpos = {ev.x, ev.y};
-    event->mmotion.norm_mpos = event->mbutton.mpos / win_sz;
-    event->mmotion.delta = {ev.xrel, ev.yrel};
+    vec2 win_sz = get_window_pixel_size(ctxt->win_hndl);
+    f32 pixel_density = get_window_pixel_density(ctxt->win_hndl);
+    event->mmotion.mpos = vec2{ev.x, ev.y} * pixel_density;
+    event->mmotion.norm_mpos = event->mmotion.mpos / win_sz;
+    event->mmotion.delta = vec2{ev.xrel, ev.yrel} * pixel_density;
     event->mmotion.norm_delta = event->mmotion.delta / win_sz;
     event->mmotion.mouse_id = ev.which;
 }
@@ -305,9 +331,9 @@ intern void handle_sdl_mwheel_event(platform_ctxt *ctxt, platform_input_event *e
     event->keymods = map_sdl_mods(SDL_GetModState());
     event->mbutton_mask = map_sdl_mouse_state(SDL_GetMouseState(nullptr, nullptr));
 
-    vec2 win_sz = get_window_pixel_size(get_window(ev.windowID));
-    event->mwheel.mpos = {ev.x, ev.y};
-    event->mwheel.norm_mpos = event->mbutton.mpos / win_sz;
+    vec2 win_sz = get_window_pixel_size(ctxt->win_hndl);
+    event->mwheel.mpos = vec2{ev.mouse_x, ev.mouse_y} * get_window_pixel_density(ctxt->win_hndl);
+    event->mwheel.norm_mpos = event->mwheel.mpos / win_sz;
     event->mwheel.delta = {ev.x, ev.y};
     event->mwheel.idelta = {ev.integer_x, ev.integer_y};
     event->mwheel.mouse_id = ev.which;
@@ -325,8 +351,11 @@ intern void handle_sdl_window_geom_with_prev(platform_ctxt *ctxt,
     event->data = {prev, {ev.data1, ev.data2}};
 }
 
-intern void
-handle_sdl_window_event(platform_ctxt *ctxt, platform_window_event *event, int data, platform_window_event_type et, const SDL_WindowEvent &ev)
+intern void handle_sdl_window_event(platform_ctxt *ctxt,
+                                    platform_window_event *event,
+                                    int data,
+                                    platform_window_event_type et,
+                                    const SDL_WindowEvent &ev)
 {
     event->type = et;
     event->timestamp = ev.timestamp;
@@ -372,25 +401,12 @@ void *platform_realloc(void *ptr, sizet byte_size)
     return realloc(ptr, byte_size);
 }
 
-#if defined(PROFILING_ENABLED)
-profiling_context *GLOBAL_PROFILING_CONTEXT[PROFILE_CONTEXT_COUNT]{};
-#endif
-
 int init_platform(const platform_init_info *settings, platform_ctxt *ctxt)
 {
     ctxt->argc = settings->argc;
     ctxt->argv = settings->argv;
     set_logging_level(GLOBAL_LOGGER, settings->default_log_level);
     init_mem_arenas(settings->arena_sizes, &ctxt->arenas);
-
-#if defined(PROFILING_ENABLED)
-    // Setup profiling
-    for (int i = 0; i < PROFILE_CONTEXT_COUNT; ++i) {
-        profiling_init(&ctxt->profiling_contexts[i], 128, 64, &ctxt->arenas.free_list);
-        profiling_set_avg_window(&ctxt->profiling_contexts[i], 1000, &ctxt->arenas.free_list);
-        GLOBAL_PROFILING_CONTEXT[i] = &ctxt->profiling_contexts[i];
-    }
-#endif
 
     ctxt->init_flags = settings->flags;
     bool init_audio = test_flags(settings->flags, PLATFORM_INIT_FLAG_AUDIO);
@@ -409,7 +425,7 @@ int init_platform(const platform_init_info *settings, platform_ctxt *ctxt)
         ilog("Initialized SDL");
 
         if (init_window) {
-            ctxt->win_hndl = create_window(&settings->wind, &ctxt->display_scale);
+            ctxt->win_hndl = create_window(&settings->wind);
             if (!ctxt->win_hndl) {
                 log_any_sdl_error("Failed to create window");
                 return err_code::PLATFORM_INIT_FAIL;
@@ -424,13 +440,14 @@ int init_platform(const platform_init_info *settings, platform_ctxt *ctxt)
                 }
             }
             SDL_SetWindowPosition((SDL_Window *)ctxt->win_hndl, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+            ctxt->refresh_interval = get_window_refresh_interval_ns(ctxt->win_hndl);
         }
     }
 
     // Seed random number generator
     srand((u32)time(NULL));
 
-    ptimer_restart(&ctxt->time_pts);
+    stopwatch_restart(&ctxt->sw);
     ctxt->running = true;
     return err_code::PLATFORM_NO_ERROR;
 }
@@ -449,11 +466,6 @@ int terminate_platform(platform_ctxt *ctxt)
         SDL_Quit();
         ilog("Terminated SDL");
     }
-#if defined(PROFILING_ENABLED)
-    for (int i = 0; i < PROFILE_CONTEXT_COUNT; ++i) {
-        profiling_terminate(&ctxt->profiling_contexts[i]);
-    }
-#endif
     reset_arena(&ctxt->arenas.scratch_flinear);
     terminate_mem_arena_group(&ctxt->arenas);
     return err_code::PLATFORM_NO_ERROR;
@@ -465,24 +477,19 @@ void set_platform_sdl_event_hook(void *window, const platform_sdl_event_hook &ho
     pf->feventq.sdl_hook = hook;
 }
 
-void *create_window(const platform_window_init_info *settings, float *display_scale)
+void *create_window(const platform_window_init_info *settings)
 {
     asrt(settings);
 
     log_display_info();
 
-    svec2 sz = settings->resolution;
+    svec2 sz = settings->size;
     auto sdl_flags = get_sdl_window_flags(settings->win_flags);
 
     auto primary = SDL_GetPrimaryDisplay();
     f32 scale = SDL_GetDisplayContentScale(primary);
-    if (display_scale) {
-        *display_scale = scale;
-    }
-    if (test_flags(settings->win_flags, WINDOW_ALLOW_HIGHDPI)) {
-        sz = sz * scale;
-        ilog("Display scaling set to %.2f - adjusted resolution from %s to %s", scale, js(settings->resolution), js(sz));
-    }
+    sz = sz * scale;
+    ilog("Display scaling set to %.2f - setting logical window size %s to backing resolution %s", scale, js(settings->size), js(sz));
     return SDL_CreateWindow(settings->title, sz.w, sz.h, sdl_flags);
 }
 
@@ -587,8 +594,18 @@ void poll_platform_events(platform_ctxt *pf)
         case SDL_EVENT_WINDOW_MOVED:
             handle_sdl_window_geom_with_prev(pf, &wev, prev_win_pos, EVENT_TYPE_WINDOW_MOVE, event.window);
             break;
+        case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+            pf->refresh_interval = get_window_refresh_interval_ns(pf->win_hndl);
+            handle_sdl_window_event(pf, &wev, 1, EVENT_TYPE_WINDOW_DISPLAY_CHANGED, event.window);
+            break;
+        case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
+            pf->refresh_interval = get_window_refresh_interval_ns(pf->win_hndl);
+            break;
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
             handle_sdl_window_event(pf, &wev, 1, EVENT_TYPE_WINDOW_FOCUS, event.window);
+            break;
+        case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+            handle_sdl_window_event(pf, &wev, 1, EVENT_TYPE_WINDOW_DISPLAY_SCALE_CHANGED, event.window);
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             handle_sdl_window_event(pf, &wev, 0, EVENT_TYPE_WINDOW_FOCUS, event.window);
@@ -702,7 +719,7 @@ void begin_platform_frame(platform_ctxt *ctxt)
     if (ctxt->win_hndl) {
         poll_platform_events(ctxt);
     }
-    ptimer_split(&ctxt->time_pts);    
+    stopwatch_split(&ctxt->sw);
     reset_arena(&ctxt->arenas.scratch_flinear);
 #ifdef USE_IMGUI
     ImGui_ImplSDL3_NewFrame();
@@ -710,15 +727,29 @@ void begin_platform_frame(platform_ctxt *ctxt)
 #endif
 }
 
-void end_platform_frame(platform_ctxt *ctxt)
+void end_platform_frame(platform_ctxt *ctxt, s64 max_frame_ns)
 {
-    // if (ctxt->win_hndl) {
-    //     ptimespec cur = ptimer_cur(ctxt->time_pts.ctype);
-    //     s32 remaining = wake_deadline_ns - ptimer_nsec(&cur);
-    //     if (remaining > 0) SDL_WaitEventTimeout(nullptr, (s32)(remaining / 1000000));
-    // }
-    
+    s64 remaining = max_frame_ns - stopwatch_split_dt(&ctxt->sw);
+    if (remaining > 0) {
+        if (ctxt->win_hndl) {
+            SDL_WaitEventTimeout(nullptr, (s32)(remaining / 1000000));
+        }
+        else {
+            sleep_ns(remaining);
+        }
+    }
     ++ctxt->finished_frames;
+}
+
+s64 get_window_refresh_interval_ns(void *window_hndl)
+{
+    auto disp_id = SDL_GetDisplayForWindow((SDL_Window *)window_hndl);
+    const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(disp_id);
+    if (!mode || mode->refresh_rate <= 0.0f) return 0;
+    if (mode->refresh_rate_denominator > 0 && mode->refresh_rate_numerator > 0) {
+        return (s64)1000000000 * mode->refresh_rate_denominator / mode->refresh_rate_numerator;
+    }
+    return (s64)(1000000000.0 / mode->refresh_rate);
 }
 
 intern sizet platform_file_size(FILE *f, platform_file_err_desc *err)
@@ -948,6 +979,5 @@ void sleep_ns(s64 l)
 {
     SDL_DelayNS(l);
 }
-
 
 } // namespace nslib

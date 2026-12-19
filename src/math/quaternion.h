@@ -92,7 +92,7 @@ inline quaternion<float> nlerp(quaternion<float> first, quaternion<float> second
     __m128 sq = _mm_mul_ps(out._v4, out._v4);
     _mm_store_ps(tmp, sq);
     float len2 = tmp[0] + tmp[1] + tmp[2] + tmp[3];
-    float inv_len = 1.0f / std::sqrt(len2);
+    float inv_len = 1.0f / math::sqrt(len2);
     out._v4 = _mm_mul_ps(out._v4, _mm_set1_ps(inv_len));
 
     return out;

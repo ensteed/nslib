@@ -66,7 +66,8 @@ inline void hash_combine(u64 *h, u64 v)
 
 // Hash strings
 
-// Simply 1 for 1 hash - the key has been computed already and we just make use of the hash buckets
+// Simply 1 for 1 hash - the key is used as is. hash_table runs every hash through hash_table_mix, so the bits still
+// get spread before picking a slot
 template<integral T>
 inline u64 hash_type(const T &key, u64, u64) {
     return (T)key;

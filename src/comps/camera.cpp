@@ -12,7 +12,7 @@ void update_projection_mats(camera_tbl *tbl)
             u32 bit = ctz(word);
             idx_t comp_i = (i << BITSET_SHIFT<u64>)+bit; // mult i by 64
             asrt(comp_i < tbl->entries.size);
-            auto cam = &tbl->entries[comp_i];
+            auto cam = get_camera(tbl, comp_i);
             u64 flag = make_flag<u64>(bit);
 
             if (cam->ptype == CAMERA_PROJ_TYPE_PERSPECTIVE) {
@@ -33,7 +33,7 @@ void update_projection_mats(camera_tbl *tbl)
                 cam->cached.proj = math::ortho(-half_w, half_w, half_h, -half_h, cam->near_far.x, cam->near_far.y);
             }
 
-            // Mark render update
+            cam->step_updated = *tbl->st.cur_step;
             unset_flags(word, flag);
         }
         tbl->st.dirty[i] = word;

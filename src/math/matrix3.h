@@ -342,7 +342,7 @@ vector3<T> euler(const matrix3<T> &rotation, typename vector3<T>::euler_order or
     {
     case (vector3<T>::XYZ):
         ret.y = math::asin(rotation[0][2]);
-        if (std::abs(rotation[0][2]) < ep)
+        if (math::abs(rotation[0][2]) < ep)
         {
             ret.x = math::atan(-rotation[1][2], rotation[2][2]);
             ret.z = math::atan(-rotation[0][1], rotation[0][0]);
@@ -355,7 +355,7 @@ vector3<T> euler(const matrix3<T> &rotation, typename vector3<T>::euler_order or
         break;
     case (vector3<T>::XZY):
         ret.z = math::asin(rotation[0][1]);
-        if (std::abs(rotation[0][1]) < ep)
+        if (math::abs(rotation[0][1]) < ep)
         {
             ret.x = math::atan(rotation[2][1], rotation[1][1]);
             ret.y = math::atan(rotation[0][2], rotation[0][0]);
@@ -368,7 +368,7 @@ vector3<T> euler(const matrix3<T> &rotation, typename vector3<T>::euler_order or
         break;
     case (vector3<T>::YXZ):
         ret.x = math::asin(rotation[1][2]);
-        if (std::abs(rotation[1][2]) < ep)
+        if (math::abs(rotation[1][2]) < ep)
         {
             ret.y = math::atan(rotation[0][2], rotation[2][2]);
             ret.z = math::atan(rotation[1][0], rotation[1][1]);
@@ -381,7 +381,7 @@ vector3<T> euler(const matrix3<T> &rotation, typename vector3<T>::euler_order or
         break;
     case (vector3<T>::YZX):
         ret.z = math::asin(rotation[1][0]);
-        if (std::abs(rotation[1][0]) < ep)
+        if (math::abs(rotation[1][0]) < ep)
         {
             ret.x = math::atan(-rotation[1][2], rotation[1][1]);
             ret.y = math::atan(-rotation[2][0], rotation[0][0]);
@@ -394,7 +394,7 @@ vector3<T> euler(const matrix3<T> &rotation, typename vector3<T>::euler_order or
         break;
     case (vector3<T>::ZXY):
         ret.x = math::asin(rotation[2][1]);
-        if (std::abs(rotation[2][1]) < ep)
+        if (math::abs(rotation[2][1]) < ep)
         {
             ret.y = math::atan(-rotation[2][0], rotation[2][2]);
             ret.z = math::atan(-rotation[0][1], rotation[1][1]);
@@ -407,7 +407,7 @@ vector3<T> euler(const matrix3<T> &rotation, typename vector3<T>::euler_order or
         break;
     case (vector3<T>::ZYX):
         ret.y = math::asin(rotation[2][0]);
-        if (std::abs(rotation[2][0]) < ep)
+        if (math::abs(rotation[2][0]) < ep)
         {
             ret.x = math::atan(rotation[2][1], rotation[2][2]);
             ret.z = math::atan(rotation[1][0], rotation[0][0]);

@@ -1,7 +1,7 @@
 #pragma once
 #include "containers/spsc_queue.h"
 #include "math/matrix4.h"
-#include "profile_timer.h"
+#include "stopwatch.h"
 #include "containers/slot_pool.h"
 #include "vkr_context.h"
 #include "render_blueprint.h"
@@ -946,7 +946,7 @@ struct renderer
     u32 finished_frames{0};
 
     // Track time between render frames
-    profile_timepoints pt{};
+    stopwatch sw{};
 
     // Manifest maximum counts statically initialized at startup. These should be adjusted per game to what they require
     manifest_max_counts mmax;
@@ -1024,14 +1024,16 @@ struct renderer_cfg
     u8 thread_idx{0};
     // How many extra render threads does the renderer get
     u8 ex_rndr_threads{0};
-    
+    // Swapchain present mode preference - see vkr_cfg::vsync for the fallback order
+    b8 vsync{true};
+
     rpipeline_layout_cfg desc;
     rproxy_asset_max_counts acounts;
     manifest_max_counts mcounts;
     u32 texture_pool_count;
     // We need to pass this in so that the platform and renderer start at the same time basis which is required for
     // interpolation to work correctly
-    const profile_timepoints *pform_timer;
+    const stopwatch *pf_sw;
     const rtexture_pool_cfg *texture_pool_cfgs;
 };
 
@@ -1130,8 +1132,15 @@ u8 begin_render_frame(renderer *rndr);
 bool end_render_frame(rmanifest *m);
 
 // These are called before thread creation
-void init_imgui(renderer *rndr, const rbp_pass &pass, void *window);
+#if USE_IMGUI
+// content_scale should be get_window_content_scale - imgui works in window coords and the backend applies pixel density
+void init_imgui(renderer *rndr, const rbp_pass &pass, void *window, f32 content_scale);
+// Reset the imgui style and scale it and the fonts by content_scale. Call on the thread that owns the imgui context
+// (platform), between frames, whenever the window display scale changes.
+void set_imgui_scale(f32 content_scale);
 void terminate_imgui(renderer *rndr);
+#endif
+
 bool init_renderer(renderer *rndr, const renderer_cfg &p);
 void terminate_renderer(renderer *rndr);
 
