@@ -3,6 +3,7 @@
 
 #include "vkr_context.h"
 #include "platform.h"
+#include "third_party/stb/stb_sprintf.h"
 #include "SDL3/SDL_vulkan.h"
 #include "logging.h"
 
@@ -114,9 +115,10 @@ intern void *vk_alloc(void *user, sizet size, sizet alignment, VkSystemAllocatio
 {
     asrt(user);
     auto arenas = (vk_arenas *)user;
+    asrt(g_vk_thread_idx < arenas->thread_count);
+
     ++arenas->t_arenas[g_vk_thread_idx].stats[scope].alloc_count;
     arenas->t_arenas[g_vk_thread_idx].stats[scope].req_alloc += size;
-
     auto t_arena = &arenas->t_arenas[g_vk_thread_idx];
     bool is_cmd = (scope == VK_SYSTEM_ALLOCATION_SCOPE_COMMAND);
     auto arena = is_cmd ? &t_arena->command_arena : &t_arena->persistent_arena;
@@ -233,6 +235,8 @@ intern void *vk_realloc(void *user, void *ptr, sizet size, sizet alignment, VkSy
 {
     asrt(user);
     auto arenas = (vk_arenas *)user;
+    asrt(g_vk_thread_idx < arenas->thread_count);
+
     ++arenas->t_arenas[g_vk_thread_idx].stats[scope].realloc_count;
     arenas->t_arenas[g_vk_thread_idx].stats[scope].req_alloc += size;
 
@@ -591,7 +595,7 @@ vkr_queue_families vkr_get_queue_families(vkr_context *vk, VkPhysicalDevice pdev
     ilog("%d queue families available for selected device", count);
 
     // Crash if we ever get a higher count than our max queue fam allotment
-    asrt(count <= MAX_QUEUE_REQUEST_COUNT);
+    asrt(count <= VKR_MAX_QUEUE_REQUEST_COUNT);
     for (u32 i = 0; i < count; ++i) {
         bool has_flag = test_flags(qfams[i].queueFlags, VK_QUEUE_GRAPHICS_BIT);
         bool nothing_set_yet = ret.qinfo[VKR_QUEUE_FAM_TYPE_GFX].available_count == 0;
@@ -645,7 +649,7 @@ int vkr_init_device(vkr_device *dev,
 
     // NOTE: Make sure you init all vulkan structs to zero - undefined behavior including crashes result otherwise
     VkDeviceQueueCreateInfo qinfo[VKR_QUEUE_FAM_TYPE_COUNT]{};
-    float qinfo_f[VKR_QUEUE_FAM_TYPE_COUNT][MAX_QUEUE_REQUEST_COUNT]{};
+    float qinfo_f[VKR_QUEUE_FAM_TYPE_COUNT][VKR_MAX_QUEUE_REQUEST_COUNT]{};
 
     u32 base_inds[VKR_QUEUE_FAM_TYPE_COUNT]{};
     u32 created_counts[VKR_QUEUE_FAM_TYPE_COUNT]{};
@@ -919,7 +923,7 @@ int vkr_init_swapchain(vkr_swapchain *sw_info, vkr_context *vk, const svec2 &win
     swap_create.clipped = VK_TRUE;
     swap_create.oldSwapchain = VK_NULL_HANDLE;
     // Ideally we want as many swapchain images as frames in flight, but if that is not available, then we can make due
-    swap_create.minImageCount = std::max((u32)MAX_FRAMES_IN_FLIGHT, swap_support.capabilities.minImageCount);
+    swap_create.minImageCount = std::max((u32)VKR_MAX_FIF, swap_support.capabilities.minImageCount);
     if (swap_support.capabilities.maxImageCount != 0 && swap_support.capabilities.maxImageCount < swap_create.minImageCount) {
         swap_create.minImageCount = swap_support.capabilities.maxImageCount;
     }
@@ -1744,9 +1748,13 @@ void vkr_terminate_surface(vkr_context *vk, VkSurfaceKHR surface)
     vkDestroySurfaceKHR(vk->inst.hndl, surface, &vk->arenas.alloc_cbs);
 }
 
-void vkr_set_vk_thread_idx(vk_arenas *arenas, u8 thread_idx)
+u8 vkr_get_vk_thread_idx()
 {
-    asrt(thread_idx < arenas->thread_count);
+    return g_vk_thread_idx;
+}
+
+void vkr_set_vk_thread_idx(u8 thread_idx)
+{
     g_vk_thread_idx = thread_idx;
 }
 
@@ -1755,12 +1763,15 @@ int vkr_init(const vkr_cfg *cfg, vkr_context *vk, const svec2 &initial_window_di
     ilog("Initializing vulkan");
     asrt(cfg);
     asrt(cfg->upstream);
+    asrt(cfg->thread_count <= VKR_MAX_THREAD_COUNT);
     vk->cfg = *cfg;
-
     vk->arenas.thread_count = cfg->thread_count;
     for (u32 i = 0; i < cfg->thread_count; ++i) {
-        init_free_list_arena(&vk->arenas.t_arenas[i].persistent_arena, cfg->g_arena_cfg.persistant_sz, cfg->upstream, "vkr_persistent");
-        init_free_list_arena(&vk->arenas.t_arenas[i].command_arena, cfg->g_arena_cfg.command_sz, cfg->upstream, "vkr_command");
+        small_str buf{};
+        stbsp_snprintf(buf, SMALL_STR_LEN, "vkr-command-%d", i);
+        init_free_list_arena(&vk->arenas.t_arenas[i].command_arena, cfg->g_arena_cfg[i].command_sz, cfg->upstream, buf);
+        stbsp_snprintf(buf, SMALL_STR_LEN, "vkr-persistant-%d", i);
+        init_free_list_arena(&vk->arenas.t_arenas[i].persistent_arena, cfg->g_arena_cfg[i].persistant_sz, cfg->upstream, buf);
     }
     vk->arenas.alloc_cbs.pUserData = &vk->arenas;
     vk->arenas.alloc_cbs.pfnAllocation = vk_alloc;
@@ -1880,7 +1891,7 @@ void vkr_terminate(vkr_context *vk)
 {
     ilog("Terminating vulkan");
     vkr_terminate_instance(vk, &vk->inst);
-    for (int i = 0; i < MEM_ALLOC_TYPE_COUNT; ++i) {
+    for (int i = 0; i < VKR_MEM_ALLOC_TYPE_COUNT; ++i) {
         log_mem_stats(alloc_scope_str(i), i, &vk->arenas);
     }
     for (u8 t = 0; t < vk->arenas.thread_count; ++t) {
@@ -1893,19 +1904,12 @@ void vkr_terminate(vkr_context *vk)
              ta.command_arena.peak);
     }
 
-    // for (sizet fif = 0; fif < MAX_FRAMES_IN_FLIGHT; ++fif) {
-    //     for (sizet t = 0; t < vk->fif_arenas[fif].t_arenas.size; ++t) {
-    //         auto *ta = &vk->fif_arenas[fif].t_arenas[t];
-    //         terminate_arena(&ta->command_arena);
-    //         terminate_arena(&ta->persistent_arena);
-    //     }
-    // }
-    for (u8 t = 0; t < vk->arenas.thread_count; ++t) {
+    for (u8 t = vk->arenas.thread_count - 1; t < vk->arenas.thread_count; --t) {
         auto *ta = &vk->arenas.t_arenas[t];
-        drain_pending_frees(&ta->pending_free_command, &ta->command_arena);
         drain_pending_frees(&ta->pending_free_persistent, &ta->persistent_arena);
-        terminate_arena(&ta->command_arena);
+        drain_pending_frees(&ta->pending_free_command, &ta->command_arena);
         terminate_arena(&ta->persistent_arena);
+        terminate_arena(&ta->command_arena);
     }
 }
 

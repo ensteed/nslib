@@ -60,17 +60,17 @@ enum vkr_queue_fam_type
 // For now, we will just use a single queue since some cards only have one
 inline constexpr sizet VKR_RENDER_QUEUE = 0;
 inline constexpr u32 VKR_DESCRIPTOR_TYPE_COUNT = 11;
-inline constexpr u32 MAX_QUEUE_REQUEST_COUNT = 32;
+inline constexpr u32 VKR_MAX_QUEUE_REQUEST_COUNT = 32;
 inline constexpr u32 VKR_MAX_EXTENSION_STR_LEN = 128;
-inline constexpr sizet MAX_FRAMES_IN_FLIGHT = 2;
+inline constexpr sizet VKR_MAX_FIF = 2;
 inline constexpr u32 VKR_INVALID = (u32)-1;
-inline constexpr u32 MEM_ALLOC_TYPE_COUNT = VK_SYSTEM_ALLOCATION_SCOPE_INSTANCE + 1;
+inline constexpr u32 VKR_MEM_ALLOC_TYPE_COUNT = VK_SYSTEM_ALLOCATION_SCOPE_INSTANCE + 1;
 inline constexpr u32 VKR_API_VERSION = VK_API_VERSION_1_3;
-inline constexpr sizet MAX_PUSH_CONSTANT_RANGES = 16;
-inline constexpr sizet MAX_VERT_BINDINGS = 16;
-inline constexpr sizet MAX_VERT_ATTRIBS = 16;
-inline constexpr sizet MAX_FRAMEBUFFER_ATTACHMENT_COUNT = 8;
-inline constexpr u8 MAX_THREAD_COUNT = 32;
+inline constexpr sizet VKR_MAX_PUSH_CONSTANT_RANGES = 16;
+inline constexpr sizet VKR_MAX_VERT_BINDINGS = 16;
+inline constexpr sizet VKR_MAX_VERT_ATTRIBS = 16;
+inline constexpr sizet VKR_MAX_FRAMEBUFFER_ATTACHMENT_COUNT = 8;
+inline constexpr u8 VKR_MAX_THREAD_COUNT = 32;
 
 struct vkr_device;
 
@@ -100,7 +100,7 @@ struct vkr_arenas_cfg
 
 struct vk_thread_arena
 {
-    vk_mem_alloc_stats stats[MEM_ALLOC_TYPE_COUNT]{};
+    vk_mem_alloc_stats stats[VKR_MEM_ALLOC_TYPE_COUNT]{};
 
     // Should persist through the lifetime of the program - only use free list arena
     mem_arena persistent_arena{};
@@ -117,7 +117,7 @@ struct vk_thread_arena
 struct vk_arenas
 {
     u8 thread_count{1};
-    vk_thread_arena t_arenas[MAX_THREAD_COUNT]{};
+    vk_thread_arena t_arenas[VKR_MAX_THREAD_COUNT]{};
 
     // Vk callback defs
     VkAllocationCallbacks alloc_cbs;
@@ -245,7 +245,7 @@ struct vkr_queue_family_info
     // If the request count is set to a non zero number then that number will be requested for each queue family type in
     // the queue_fam_type enum
     u32 requested_count{1};
-    f32 priorities[MAX_QUEUE_REQUEST_COUNT] = {1.0f};
+    f32 priorities[VKR_MAX_QUEUE_REQUEST_COUNT] = {1.0f};
     u32 create_ind{0};
 };
 
@@ -287,7 +287,7 @@ struct vkr_framebuffer_cfg
 struct vkr_framebuffer
 {
     vkr_framebuffer_meta meta{};
-    static_array<VkImageView, MAX_FRAMEBUFFER_ATTACHMENT_COUNT> atts{};
+    static_array<VkImageView, VKR_MAX_FRAMEBUFFER_ATTACHMENT_COUNT> atts{};
     VkFramebuffer hndl{VK_NULL_HANDLE};
 };
 
@@ -418,8 +418,8 @@ struct vkr_pipeline_cfg_depth_stencil
 
 struct vkr_vertex_layout
 {
-    static_array<VkVertexInputBindingDescription, MAX_VERT_BINDINGS> bindings{};
-    static_array<VkVertexInputAttributeDescription, MAX_VERT_ATTRIBS> attribs{};
+    static_array<VkVertexInputBindingDescription, VKR_MAX_VERT_BINDINGS> bindings{};
+    static_array<VkVertexInputAttributeDescription, VKR_MAX_VERT_ATTRIBS> attribs{};
 };
 
 struct vkr_pipeline_cfg
@@ -529,8 +529,7 @@ struct vkr_cfg
     version_info vi;
     mem_arena *upstream;
     u32 thread_count;
-    vkr_arenas_cfg g_arena_cfg{};
-    vkr_arenas_cfg fif_t_arena_cfg{};
+    const vkr_arenas_cfg *g_arena_cfg{};
     s32 log_verbosity;
     VkInstanceCreateFlags inst_create_flags;
     vkr_log_info_flags li_flags{VKR_LOG_INFO_ALL};
@@ -697,10 +696,10 @@ void vkr_terminate_instance(vkr_context *vk, vkr_instance *inst);
 int vkr_init(const vkr_cfg *cfg, vkr_context *vk, const svec2 &initial_window_dims, void *window);
 void vkr_terminate(vkr_context *vk);
 
-// Must be called by each thread before it issues any Vulkan work.
-// thread_idx must be in [0, vkr_cfg::thread_count). The main thread is
-// pre-registered as index 0 inside vkr_init.
-void vkr_set_vk_thread_idx(vk_arenas *arenas, u8 thread_idx);
+// Get the thread index for the calling thread. The thread index is used for all internal allocations.
+u8 vkr_get_vk_thread_idx();
+// Set the thread index for the calling thread. The thread index is used for all internal allocations.
+void vkr_set_vk_thread_idx(u8 thread_idx);
 
 s32 vkr_begin_cmd_buf(VkCommandBuffer hndl, VkCommandBufferUsageFlags flags);
 s32 vkr_end_cmd_buf(VkCommandBuffer hndl);

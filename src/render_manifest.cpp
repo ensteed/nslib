@@ -230,8 +230,8 @@ void draw_geometry(const render_job_cb_params &p, const void *)
     vkCmdSetScissor(cb, 0, 1, &scissor);
 
     // Bind pass vert/indice buffers
-    VkBuffer vbufs[MAX_VERT_BINDINGS * MAX_GEOMETRY_LAYOUT_COUNT]{};
-    VkDeviceSize offsets[MAX_VERT_BINDINGS * MAX_GEOMETRY_LAYOUT_COUNT]{};
+    VkBuffer vbufs[VKR_MAX_VERT_BINDINGS * MAX_GEOMETRY_LAYOUT_COUNT]{};
+    VkDeviceSize offsets[VKR_MAX_VERT_BINDINGS * MAX_GEOMETRY_LAYOUT_COUNT]{};
     u32 bi_count{0};
     for (u32 i = 0; i < p.geom_gp->layouts.size; ++i) {
         for (u32 j = 0; j < p.geom_gp->layouts[i].vert_streams.size; ++j, ++bi_count) {
@@ -328,7 +328,7 @@ intern const vkr_framebuffer *get_or_create_framebuffer(renderer *rndr,
     //////////////////
     // Build config //
     //////////////////
-    VkImageView atts[MAX_FRAMEBUFFER_ATTACHMENT_COUNT]{};
+    VkImageView atts[VKR_MAX_FRAMEBUFFER_ATTACHMENT_COUNT]{};
     vkr_framebuffer_cfg cfg{};
     cfg.meta.layers = 1;
     cfg.meta.rpass = vk_rpass;
@@ -344,7 +344,7 @@ intern const vkr_framebuffer *get_or_create_framebuffer(renderer *rndr,
         // If is attachment, we add to framebuffer
         u32 att_ind = rbp_pass.slots[si].att_ind;
         if (is_valid(att_ind)) {
-            asrt(att_ind < MAX_FRAMEBUFFER_ATTACHMENT_COUNT);
+            asrt(att_ind < VKR_MAX_FRAMEBUFFER_ATTACHMENT_COUNT);
             const rtexture_target_fif *cur_t = &m.textures[cur_sl->t.hndl.sid.si];
             if (att_ind >= cfg.att_count) {
                 cfg.att_count = att_ind + 1;
@@ -722,7 +722,7 @@ intern void update_material_bitset(array<u64> *bitset,
             auto ssbo_user_block = get_ssbo_user_data_block(rmats, mat_i, mssbo->user_data_sz);
             per_material_render_data pmd{.textures = cur_m->textures.data, .texture_count = (u32)cur_m->textures.size};
             mssbo->fill_block_func(ssbo_block, pmd, ssbo_user_block);
-            for (u8 fif = 0; fif < MAX_FRAMES_IN_FLIGHT && settle_bitset; ++fif) {
+            for (u8 fif = 0; fif < VKR_MAX_FIF && settle_bitset; ++fif) {
                 // We can skip our cur_fif. For transforms we have to include cur_fif because we need to settle prev
                 // to cur. Materials don't have prev/cur that need to settle.
                 if (fif == cur_fif) continue;
@@ -770,7 +770,7 @@ intern void update_transform_bitset(array<u64> *bitset,
             else if (settle_bitset) {
                 cur_tf->cur = build_mat4_from_trs(cur_tf->cur_step);
                 unset_flags((*bitset)[tf_bitset_entry_i], flag);
-                for (u8 fif = 0; fif < MAX_FRAMES_IN_FLIGHT; ++fif) {
+                for (u8 fif = 0; fif < VKR_MAX_FIF; ++fif) {
                     set_flags(settle_bitset[fif][tf_bitset_entry_i], flag);
                 }
             }

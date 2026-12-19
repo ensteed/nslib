@@ -149,7 +149,7 @@ intern void init_mem_arenas(const mem_arena_group_sizes &sizes, mem_arena_group 
     init_mem_arena_group(arenas, sizes, nullptr, "platform");
 
     // Then these become our global mem arenas
-    register_current_thread(0, arenas);
+    register_current_thread(PLATFORM_THREAD_IDX, arenas);
     set_current_thread_name("main");
 
     // Set up our json alloc and free funcs

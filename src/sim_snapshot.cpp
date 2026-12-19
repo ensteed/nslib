@@ -113,7 +113,7 @@ void apply_sim_snapshot(renderer *r, const sim_snapshot &ss)
         auto cur_h = ss.tf_removes[i].rhndl;
         clear_slot(&r->pitems.transforms.items, cur_h);
         bitset_clear_bit(cur_h.sid.si, r->pitems.transforms.dirty.data);
-        for (u8 fif = 0; fif < MAX_FRAMES_IN_FLIGHT; ++fif) {
+        for (u8 fif = 0; fif < VKR_MAX_FIF; ++fif) {
             bitset_clear_bit(cur_h.sid.si, r->pitems.transforms.settle[fif].data);
         }
     }
@@ -150,7 +150,7 @@ void apply_sim_snapshot(renderer *r, const sim_snapshot &ss)
         bitset_set_bit(cur_tf->hndl.sid.si, r->pitems.transforms.dirty.data);
 
         // Clear all settle bits
-        for (u8 fif = 0; fif < MAX_FRAMES_IN_FLIGHT; ++fif) {
+        for (u8 fif = 0; fif < VKR_MAX_FIF; ++fif) {
             bitset_clear_bit(cur_tf->hndl.sid.si, r->pitems.transforms.settle[fif].data);
         }
     }

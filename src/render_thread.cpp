@@ -123,7 +123,7 @@ intern void render_thread_proc(void *arg)
 {
     ilog("Starting render thread");
     auto rt = (render_thread *)arg;
-    vkr_set_vk_thread_idx(&rt->cfg.rndr->vk.arenas, RENDER_THREAD_IDX);
+    vkr_set_vk_thread_idx(rt->cfg.rndr->thread_idx);
     while (!rt->shutdown.load(std::memory_order_relaxed)) {
         apply_snapshot(&rt->sim_ss, [rt]() { apply_sim_snapshot(rt); });
         apply_snapshot(&rt->pf_ss, [rt]() { apply_platform_snapshot(rt); });
@@ -173,7 +173,7 @@ bool init_render_thread(render_thread *rt, mem_arena *upstream, const render_thr
 
     thread_desc tdesc{};
     tdesc.arenas = &cfg.rndr->arenas;
-    tdesc.idx = 1;
+    tdesc.idx = rt->cfg.rndr->thread_idx;
     tdesc.name = "render";
     if (!start_thread(&rt->thrd, tdesc, render_thread_proc, rt)) {
         return false;

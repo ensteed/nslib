@@ -217,12 +217,12 @@ struct vert_attrib_desc
 struct vert_stream_desc
 {
     const char *dbg_name;
-    static_array<vert_attrib_desc, MAX_VERT_ATTRIBS> attribs;
+    static_array<vert_attrib_desc, VKR_MAX_VERT_ATTRIBS> attribs;
 };
 
 struct geometry_vert_layout_desc
 {
-    static_array<vert_stream_desc, MAX_VERT_BINDINGS> streams;
+    static_array<vert_stream_desc, VKR_MAX_VERT_BINDINGS> streams;
     u32 max_vert_count;
 };
 
@@ -324,7 +324,7 @@ struct geom_buffer_layout_entry
 {
     vkr_vertex_layout vert_layout;
     VmaVirtualBlock vert_block;
-    static_array<stream_buffer_entry, MAX_VERT_BINDINGS> vert_streams;
+    static_array<stream_buffer_entry, VKR_MAX_VERT_BINDINGS> vert_streams;
 };
 
 // Geometry stream groups all share the same indice buffer, so can all bound bound at the same time
@@ -421,7 +421,7 @@ struct rbuffer_target
     small_str name;
     vkr_buffer_cfg cfg{};
     // Filled in during compile
-    rbuffer_target_fif frames[MAX_FRAMES_IN_FLIGHT];
+    rbuffer_target_fif frames[VKR_MAX_FIF];
 };
 
 struct rtexture_target_fif
@@ -446,7 +446,7 @@ struct rtexture_target
     // We need to store this so we can resize the image
     vkr_image_cfg cfg{};
     vkr_image_view_cfg iv_cfg{};
-    rtexture_target_fif frames[MAX_FRAMES_IN_FLIGHT];
+    rtexture_target_fif frames[VKR_MAX_FIF];
 };
 
 struct rresource_target_registry
@@ -606,7 +606,7 @@ struct global_descriptor_info
 {
     VkDescriptorSetLayout dset_layouts[RDSET_LAYOUT_COUNT];
     // instance/material/frame/draw set have per fif, image has just one desc set - a total of max fif + 1
-    VkDescriptorSet main_data[MAX_FRAMES_IN_FLIGHT];
+    VkDescriptorSet main_data[VKR_MAX_FIF];
     VkDescriptorSet images;
     VkPipelineLayout pline_layout;
     VkDescriptorPool pool;
@@ -636,7 +636,7 @@ struct ssbo_set_pool
     // Each bit represents a single slot
     array<u64> dirty;
     // Each bit represents a single slot for each FIF
-    array<u64> settle[MAX_FRAMES_IN_FLIGHT];
+    array<u64> settle[VKR_MAX_FIF];
     // One user_data_sz sized block per slot (from this pool's ssbo meta), indexed by handle.si * user_data_sz
     u8 *ssbo_user_data;
 };
@@ -726,8 +726,8 @@ struct rproxy_upsert_rgeom_event
 
     static_array<rsubgeom_range, MAX_SUBGEOM_COUNT> subgeom_vert_ind_counts;
     // Enough staging buffers for each vert stream plus index buffer
-    static_array<vkr_buffer, MAX_VERT_BINDINGS + 1> staging_bufs;
-    static_array<VkBufferCopy, MAX_VERT_BINDINGS + 1> regions;
+    static_array<vkr_buffer, VKR_MAX_VERT_BINDINGS + 1> staging_bufs;
+    static_array<VkBufferCopy, VKR_MAX_VERT_BINDINGS + 1> regions;
 };
 
 struct rproxy_upsert_rmaterial_event
@@ -818,8 +818,8 @@ struct rupload_geometry_op
     rgeom_handle gslot;
     u32 group;
     u32 layout;
-    static_array<vkr_buffer, MAX_VERT_BINDINGS + 1> staging_bufs;
-    static_array<VkBufferCopy, MAX_VERT_BINDINGS + 1> regions;
+    static_array<vkr_buffer, VKR_MAX_VERT_BINDINGS + 1> staging_bufs;
+    static_array<VkBufferCopy, VKR_MAX_VERT_BINDINGS + 1> regions;
 };
 
 struct rupload_material_op
@@ -849,13 +849,13 @@ enum deferred_free_type
 
 // A geometry upload queues one free per staging buffer (one per vert stream plus the index buffer) and a texture
 // upload queues one, so a frame's frees are a multiple of that frame's uploads rather than 1:1 with them. Lives
-// here rather than render_defs.h because it needs MAX_VERT_BINDINGS out of the vk context.
-inline constexpr u32 MAX_DEFERRED_FREES_PER_FRAME = MAX_UPLOADS_PER_FRAME * (MAX_VERT_BINDINGS + 1) + MAX_UPLOADS_PER_FRAME +
-                                                    MAX_FRAMES_IN_FLIGHT * MAX_DESTROY_EVENTS_PER_FRAME * MAX_BP_PASS_COUNT;
+// here rather than render_defs.h because it needs VKR_MAX_VERT_BINDINGS out of the vk context.
+inline constexpr u32 MAX_DEFERRED_FREES_PER_FRAME = MAX_UPLOADS_PER_FRAME * (VKR_MAX_VERT_BINDINGS + 1) + MAX_UPLOADS_PER_FRAME +
+                                                    VKR_MAX_FIF * MAX_DESTROY_EVENTS_PER_FRAME * MAX_BP_PASS_COUNT;
 
 // A GPU resource that can't be destroyed the moment we are done with it CPU side - the frame that last used it may
 // still be executing. Push one of these on to the fif it was recorded in to, and it gets freed in begin_render_frame
-// once that fif's fence has come back around (which is MAX_FRAMES_IN_FLIGHT frames later)
+// once that fif's fence has come back around (which is VKR_MAX_FIF frames later)
 struct deferred_free
 {
     deferred_free_type type{DEFERRED_FREE_TYPE_INVALID};
@@ -908,7 +908,7 @@ struct renderer
     rproxy_items pitems;
 
     // Frames in flight
-    static_array<frame_context, MAX_FRAMES_IN_FLIGHT> fifs{};
+    static_array<frame_context, VKR_MAX_FIF> fifs{};
 
     // Global descriptor set layouts (used for creating descriptor sets and pipelines)
     global_descriptor_info desc_info{};
@@ -931,12 +931,16 @@ struct renderer
     hmap<rid, rblueprint_handle> blueprint_id_map{};
     slot_pool<rblueprint> blueprints{};
 
+    // Renderer thread idx passed in at config time - used in init and terminate to put those alloc/frees in vk's
+    // correct thread storage before the thread has actually started and after it has joined
+    u8 thread_idx{0};
+
     // Sim thread pushes, render thread pops (see process_frame_proxy_events)
     rproxy_event_queues proxy_events{};
 
     // Each rupload type gets its own array so we don't have to worry about size
     static_array<rupload_op, MAX_UPLOADS_PER_FRAME> pending_uploads[RUPLOAD_OP_TYPE_COUNT];
-    static_array<deferred_free, MAX_DEFERRED_FREES_PER_FRAME> deferred_frees[MAX_FRAMES_IN_FLIGHT];
+    static_array<deferred_free, MAX_DEFERRED_FREES_PER_FRAME> deferred_frees[VKR_MAX_FIF];
 
     // Stored on reset render frame - used in subsequent frame calls to get the current frame
     u32 finished_frames{0};
@@ -1011,9 +1015,16 @@ struct renderer_cfg
 {
     void *win_hndl;
     mem_arena *platform;
-    bool has_dedicated_thread{false};
-    u32 ex_rndr_threads{0};
     mem_arena_group_sizes arena_sizes;
+    // We must have total_vk_thread_cnt entrees specified
+    const vkr_arenas_cfg *vk_thread_arena_sizes;
+    // Total thread count of all threads that make vulkan calls
+    u8 total_vk_thread_cnt;
+    // Renderer thread idx 
+    u8 thread_idx{0};
+    // How many extra render threads does the renderer get
+    u8 ex_rndr_threads{0};
+    
     rpipeline_layout_cfg desc;
     rproxy_asset_max_counts acounts;
     manifest_max_counts mcounts;

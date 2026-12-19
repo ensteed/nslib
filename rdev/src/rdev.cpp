@@ -34,6 +34,8 @@ intern const rid IMGUI_PASS_ID = make_rid(IMGUI_PASS_NAME);
 
 intern constexpr const char *DIFFUSE_TECH = "fwd-diffuse";
 
+constexpr u8 RENDER_THREAD_IDX = 1;
+
 constexpr f64 MAX_CATCHUP_FRAMES = 4;
 constexpr s64 FIXED_STEP_NS = 16666667;
 constexpr f64 FIXED_DT = NSEC_TO_SEC(FIXED_STEP_NS); // only for simulate()
@@ -97,7 +99,7 @@ const manifest_max_counts MANIFEST_MAX_COUNTS{
     .passes = 10,
     .views = 10,
     .render_jobs = 10,
-    .draw_calls_per_job = MAX_INSTANCES*8,
+    .draw_calls_per_job = MAX_INSTANCES * 8,
     .texture_targets = 10,
     .buffer_targets = 10,
 };
@@ -111,8 +113,32 @@ const rproxy_asset_max_counts RASSET_MAX_COUNTS{
     .transforms = MAX_INSTANCES + 10,
 };
 
+const vkr_arenas_cfg VK_THREAD_PIPELINED_ARENA_SIZES[] = {
+    // Platform (staging buffers, etc) for multithreaded mode only
+    {.persistant_sz = 50 * MB_SIZE, .command_sz = 2 * MB_SIZE},
+    // Main rendering for both inline and multithreaded modes
+    {.persistant_sz = 200 * MB_SIZE, .command_sz = 2 * MB_SIZE},
+};
+
+const vkr_arenas_cfg VK_THREAD_INLINE_ARENA_SIZES[] = {
+    // Main rendering for both inline and multithreaded modes
+    {.persistant_sz = 200 * MB_SIZE, .command_sz = 2 * MB_SIZE},
+};
+
+constexpr const vkr_arenas_cfg *VK_THREAD_ARENA_SIZES =
+    CURRENT_THREAD_MODE != RENDER_THREAD_MODE_INLINE ? VK_THREAD_PIPELINED_ARENA_SIZES : VK_THREAD_INLINE_ARENA_SIZES;
+
+constexpr const u8 TOT_VK_THREAD_COUNT =
+    CURRENT_THREAD_MODE != RENDER_THREAD_MODE_INLINE ? ARR_SIZE(VK_THREAD_PIPELINED_ARENA_SIZES) : ARR_SIZE(VK_THREAD_INLINE_ARENA_SIZES);
+
 const renderer_cfg RNDR_CFG{
-    .arena_sizes{.free_list = 400 * MB_SIZE, .stack = 10 * MB_SIZE, .scratch_flinear = 5 * MB_SIZE},
+    .arena_sizes{
+        .free_list = 200 * MB_SIZE,
+        .stack = 10 * MB_SIZE,
+        .scratch_flinear = 5 * MB_SIZE,
+    },
+    .vk_thread_arena_sizes = VK_THREAD_ARENA_SIZES,
+    .total_vk_thread_cnt = TOT_VK_THREAD_COUNT,
     .desc{PL_LAYOUT_CFG},
     .acounts{RASSET_MAX_COUNTS},
     .mcounts{MANIFEST_MAX_COUNTS},
@@ -450,7 +476,8 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     p.win_hndl = ctxt->win_hndl;
     p.platform = &ctxt->arenas.free_list;
     p.pform_timer = &ctxt->time_pts;
-
+    p.thread_idx = CURRENT_THREAD_MODE == RENDER_THREAD_MODE_INLINE ? PLATFORM_THREAD_IDX : RENDER_THREAD_IDX;
+    p.ex_rndr_threads = 0;
     if (!init_renderer(&app->rndr, p)) return false;
 
     app->main_geom_stream_gp = setup_geometry_stream_group(&app->rndr);
@@ -542,7 +569,7 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
     auto tf_tbl = get_transform_tbl(&app->rgn.cdb);
     auto cam_tbl = get_camera_tbl(&app->rgn.cdb);
     auto sm_tbl = get_static_mesh_tbl(&app->rgn.cdb);
-    
+
     auto mats = get_material_pool(&app->cg);
     begin_platform_frame(ctxt);
 
@@ -569,11 +596,11 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
     while (app->accum_ns >= FIXED_STEP_NS) {
         map_input_frame(&app->stack, &ctxt->feventq);
         simulate(ctxt, app, FIXED_DT);
-        
+
         update_world_transforms(tf_tbl);
         update_projection_mats(cam_tbl);
         update_static_meshes(sm_tbl);
-        
+
         process_default_asset_updates(&app->cg);
 
         app->accum_ns -= FIXED_STEP_NS;

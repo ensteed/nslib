@@ -70,12 +70,12 @@ intern void *imgui_mem_alloc(sizet sz, void *usr)
 
 intern idx_t get_fif_ind(renderer *rndr)
 {
-    return rndr->finished_frames % MAX_FRAMES_IN_FLIGHT;
+    return rndr->finished_frames % VKR_MAX_FIF;
 }
 
 intern idx_t get_prev_fif(idx_t fif)
 {
-    return (fif + MAX_FRAMES_IN_FLIGHT - 1) % MAX_FRAMES_IN_FLIGHT;
+    return (fif + VKR_MAX_FIF - 1) % VKR_MAX_FIF;
 }
 
 intern void check_vk_result(VkResult result)
@@ -267,7 +267,7 @@ intern void init_resource_target_registry(rresource_target_registry *reg, mem_ar
     ilog("Initializing render memory");
     init_slot_pool(&reg->textures, MAX_TEXTURE_TARGET_COUNT, &rndr_arenas->free_list, pf_arena);
     init_slot_pool(&reg->buffers, MAX_BUFFER_TARGET_COUNT, &rndr_arenas->free_list, pf_arena);
-    
+
     // Load factor is .75 so two times size should make so table is never rehashed and still performant
     // These are owned by the sim/platform thread
     hmap_init(&reg->texture_id_map, pf_arena, MAX_TEXTURE_TARGET_COUNT * 2);
@@ -286,7 +286,7 @@ intern void init_resource_target_registry(rresource_target_registry *reg, mem_ar
 intern void terminate_resource_target_registry(rresource_target_registry *reg, vkr_context *vk)
 {
     ilog("Terminating render targets");
-    for (u32 fif = 0; fif < MAX_FRAMES_IN_FLIGHT; ++fif) {
+    for (u32 fif = 0; fif < VKR_MAX_FIF; ++fif) {
         for (auto iter = slot_pool_begin(&reg->textures); is_valid(iter); iter = slot_pool_next(&reg->textures, iter)) {
             if (iter.hndl != reg->swapchain) {
                 ilog("Terminating %s for FIF %d", iter.item->name, fif);
@@ -433,7 +433,7 @@ intern void init_ssbo_set_pool(ssbo_set_pool<T> *as, sizet capacity, sizet user_
     init_slot_pool(&as->items, capacity, rndr_arena, pf_arena);
     arr_init(&as->dirty, rndr_arena, bitset_entry_count(capacity));
     arr_resize(&as->dirty, as->dirty.capacity);
-    for (u32 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+    for (u32 i = 0; i < VKR_MAX_FIF; ++i) {
         arr_init(&as->settle[i], rndr_arena, bitset_entry_count(capacity));
         arr_resize(&as->settle[i], as->settle[i].capacity);
     }
@@ -446,7 +446,7 @@ intern void terminate_ssbo_set_pool(ssbo_set_pool<T> *as)
     auto ar = as->dirty.arena;
     terminate_slot_pool(&as->items);
     arr_terminate(&as->dirty);
-    for (u32 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+    for (u32 i = 0; i < VKR_MAX_FIF; ++i) {
         arr_terminate(&as->settle[i]);
     }
     mem_free(as->ssbo_user_data, ar);
@@ -467,9 +467,7 @@ intern void terminate_active_set_pool(active_set_pool<T> *as)
     arr_terminate(&as->active);
 }
 
-intern b8 init_global_descriptor_info(renderer *rndr,
-                                      const rpipeline_layout_cfg &dip,
-                                      const rproxy_asset_max_counts &ac)
+intern b8 init_global_descriptor_info(renderer *rndr, const rpipeline_layout_cfg &dip, const rproxy_asset_max_counts &ac)
 {
     ilog("Initializing global descriptor info");
 
@@ -484,7 +482,7 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     // Absolute requirement for uniform buffers
     asrt(dip.frame.block_sz % 16 == 0);
     // Limit our ranges - we can always increase this number if we needed but right now it's unnecessary
-    asrt(dip.push_const_range_count <= MAX_PUSH_CONSTANT_RANGES);
+    asrt(dip.push_const_range_count <= VKR_MAX_PUSH_CONSTANT_RANGES);
 
     // Create desc layouts
     create_descriptor_set_layouts(rndr, rndr->pitems.textures.pools.size);
@@ -493,7 +491,7 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     // Global pipeline layout //
     ////////////////////////////
     vkr_pipeline_layout_cfg pl_cfg{};
-    VkPushConstantRange push_const_ranges[MAX_PUSH_CONSTANT_RANGES]{};
+    VkPushConstantRange push_const_ranges[VKR_MAX_PUSH_CONSTANT_RANGES]{};
     pl_cfg.set_layouts = rndr->desc_info.dset_layouts;
     pl_cfg.set_layout_count = RDSET_LAYOUT_COUNT;
     pl_cfg.push_const_range_count = dip.push_const_range_count;
@@ -525,7 +523,7 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     sizet draw_buf_fif_sz = draw_ssbo_block_sz * total_max_dcs;
     rndr->desc_info.draw_ssbo.block_size = draw_ssbo_block_sz;
     rndr->desc_info.draw_ssbo.fif_block_count = total_max_dcs;
-    b_cfg.buffer_size = draw_buf_fif_sz * MAX_FRAMES_IN_FLIGHT;
+    b_cfg.buffer_size = draw_buf_fif_sz * VKR_MAX_FIF;
     b_cfg.vma_alloc_name = "draw_ssbo";
     result = vkr_init_buffer(&rndr->desc_info.draw_ssbo.buffer, b_cfg);
     if (result != err_code::VKR_NO_ERROR) {
@@ -537,7 +535,7 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     // Create View SSBO //
     //////////////////////
     sizet view_buf_fif_sz = set_ssbo_meta_from_config(&rndr->desc_info.view_ssbo, rndr->mmax.views, dip.view);
-    b_cfg.buffer_size = view_buf_fif_sz * MAX_FRAMES_IN_FLIGHT;
+    b_cfg.buffer_size = view_buf_fif_sz * VKR_MAX_FIF;
     b_cfg.vma_alloc_name = "view_ssbo";
     result = vkr_init_buffer(&rndr->desc_info.view_ssbo.d.buffer, b_cfg);
     if (result != err_code::VKR_NO_ERROR) {
@@ -549,7 +547,7 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     // Create Pass SSBO //
     //////////////////////
     sizet pass_buf_fif_sz = set_ssbo_meta_from_config(&rndr->desc_info.pass_ssbo, rndr->mmax.passes, dip.pass);
-    b_cfg.buffer_size = pass_buf_fif_sz * MAX_FRAMES_IN_FLIGHT;
+    b_cfg.buffer_size = pass_buf_fif_sz * VKR_MAX_FIF;
     b_cfg.vma_alloc_name = "pass_ssbo";
     result = vkr_init_buffer(&rndr->desc_info.pass_ssbo.d.buffer, b_cfg);
     if (result != err_code::VKR_NO_ERROR) {
@@ -563,7 +561,7 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     // We allocate a buffer big enough to have a slot for each frame in flight so we can avoid needing to sync stuff..
     // or create a slot in the buffer for every update and retire the old
     sizet transform_buf_fif_sz = set_ssbo_meta_from_config(&rndr->desc_info.transform_ssbo, ac.transforms, dip.transform);
-    b_cfg.buffer_size = transform_buf_fif_sz * MAX_FRAMES_IN_FLIGHT;
+    b_cfg.buffer_size = transform_buf_fif_sz * VKR_MAX_FIF;
     b_cfg.vma_alloc_name = "transform_ssbo";
     result = vkr_init_buffer(&rndr->desc_info.transform_ssbo.d.buffer, b_cfg);
     if (result != err_code::VKR_NO_ERROR) {
@@ -578,7 +576,7 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     // ones offset by FIF_SIZE * fif_i
     sizet ubo_min_offset = rndr->vk.inst.pdev_info.props.limits.minUniformBufferOffsetAlignment;
     sizet frame_buf_fif_sz = align_up(set_ssbo_meta_from_config(&rndr->desc_info.frame_ubo, 1, dip.frame), ubo_min_offset);
-    b_cfg.buffer_size = frame_buf_fif_sz * MAX_FRAMES_IN_FLIGHT;
+    b_cfg.buffer_size = frame_buf_fif_sz * VKR_MAX_FIF;
     b_cfg.vma_alloc_name = "frame_ubo";
     b_cfg.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
     result = vkr_init_buffer(&rndr->desc_info.frame_ubo.d.buffer, b_cfg);
@@ -591,7 +589,7 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     // Create material SSBO //
     //////////////////////////
     sizet mat_buf_fif_sz = set_ssbo_meta_from_config(&rndr->desc_info.material_ssbo, ac.materials, dip.material);
-    b_cfg.buffer_size = mat_buf_fif_sz * MAX_FRAMES_IN_FLIGHT;
+    b_cfg.buffer_size = mat_buf_fif_sz * VKR_MAX_FIF;
     b_cfg.vma_alloc_name = "material_ssbo";
     b_cfg.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     result = vkr_init_buffer(&rndr->desc_info.material_ssbo.d.buffer, b_cfg);
@@ -605,12 +603,12 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     ////////////////////////////
     // Get a count of the number of descriptors we are making avaialable for each desc type
     vkr_desc_cfg desc_cfg{};
-    desc_cfg.max_sets = MAX_FRAMES_IN_FLIGHT + 1;
+    desc_cfg.max_sets = VKR_MAX_FIF + 1;
     // Instance and material ssbos
-    desc_cfg.max_desc_per_type[VK_DESCRIPTOR_TYPE_STORAGE_BUFFER] = 5 * MAX_FRAMES_IN_FLIGHT;
-    desc_cfg.max_desc_per_type[VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER] = 1 * MAX_FRAMES_IN_FLIGHT;
+    desc_cfg.max_desc_per_type[VK_DESCRIPTOR_TYPE_STORAGE_BUFFER] = 5 * VKR_MAX_FIF;
+    desc_cfg.max_desc_per_type[VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER] = 1 * VKR_MAX_FIF;
     desc_cfg.max_desc_per_type[VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE] = rndr->pitems.textures.pools.size;
-    desc_cfg.max_desc_per_type[VK_DESCRIPTOR_TYPE_SAMPLER] = RSAMPLER_TYPE_COUNT * MAX_FRAMES_IN_FLIGHT;
+    desc_cfg.max_desc_per_type[VK_DESCRIPTOR_TYPE_SAMPLER] = RSAMPLER_TYPE_COUNT * VKR_MAX_FIF;
     result = vkr_init_desc_pool(&rndr->desc_info.pool, desc_cfg, &rndr->vk);
     if (result != VK_SUCCESS) {
         terminate_global_descriptor_info(rndr);
@@ -620,11 +618,11 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     //////////////////////////////
     // Allocate descriptor sets //
     //////////////////////////////
-    VkDescriptorSetLayout layouts[MAX_FRAMES_IN_FLIGHT + 1]{};
-    for (u32 fif = 0; fif < MAX_FRAMES_IN_FLIGHT; ++fif) {
+    VkDescriptorSetLayout layouts[VKR_MAX_FIF + 1]{};
+    for (u32 fif = 0; fif < VKR_MAX_FIF; ++fif) {
         layouts[fif] = rndr->desc_info.dset_layouts[0];
     }
-    layouts[MAX_FRAMES_IN_FLIGHT] = rndr->desc_info.dset_layouts[1];
+    layouts[VKR_MAX_FIF] = rndr->desc_info.dset_layouts[1];
     vkr_alloc_desc_sets_cfg alloc_dset_cfg{};
     alloc_dset_cfg.pool = rndr->desc_info.pool;
     alloc_dset_cfg.set_count = desc_cfg.max_sets;
@@ -642,13 +640,13 @@ intern b8 init_global_descriptor_info(renderer *rndr,
     };
 
     constexpr u32 MAIN_DATA_WRITE_FIF_STRIDE = ARR_SIZE(main_data_write_types);
-    constexpr u32 MAIN_DATA_WRITE_COUNT = MAIN_DATA_WRITE_FIF_STRIDE * MAX_FRAMES_IN_FLIGHT;
+    constexpr u32 MAIN_DATA_WRITE_COUNT = MAIN_DATA_WRITE_FIF_STRIDE * VKR_MAX_FIF;
     constexpr u32 DESC_WRITE_COUNT = MAIN_DATA_WRITE_COUNT + (u32)RDSET_IMAGE_BINDING_COUNT;
     VkWriteDescriptorSet desc_writes[DESC_WRITE_COUNT]{};
 
     // First we pile together all of the buffer infos
     VkDescriptorBufferInfo buffer_infos[MAIN_DATA_WRITE_COUNT]{};
-    for (u32 fif_i = 0; fif_i < MAX_FRAMES_IN_FLIGHT; ++fif_i) {
+    for (u32 fif_i = 0; fif_i < VKR_MAX_FIF; ++fif_i) {
         u32 bi_offset = fif_i * MAIN_DATA_WRITE_FIF_STRIDE;
         u32 bi{0};
 
@@ -905,7 +903,7 @@ intern void handle_window_resize(renderer *rndr)
             rt_iter.item->cfg.dims = {dev->swapchain.extent.width, dev->swapchain.extent.height, 1};
             ilog("Resizing %s to {%u %u}", rt_iter.item->name, rt_iter.item->cfg.dims.x, rt_iter.item->cfg.dims.y);
             asrt(!rt_iter.item->iv_cfg.image);
-            for (u32 fif = 0; fif < MAX_FRAMES_IN_FLIGHT; ++fif) {
+            for (u32 fif = 0; fif < VKR_MAX_FIF; ++fif) {
                 auto cur_i = &rt_iter.item->frames[fif];
 
                 // Terminate any framebuffers associated with this image view
@@ -1107,7 +1105,7 @@ intern void process_rtexture_upsert_event(renderer *rndr, const rproxy_upsert_rt
 intern void release_texture_target_render_resources(renderer *rndr, rtexture_target *item)
 {
     // Add in our deferred frees
-    for (u32 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+    for (u32 i = 0; i < VKR_MAX_FIF; ++i) {
         deferred_free df{};
         df.type = DEFERRED_FREE_TYPE_IMAGE;
         df.img = item->frames[i].image;
@@ -1165,7 +1163,7 @@ intern void process_rtexture_target_upsert_event(renderer *rndr, const rproxy_up
     item->iv_cfg.srange.levelCount = 1;
     item->iv_cfg.srange.aspectMask = is_color ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_DEPTH_BIT;
 
-    for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+    for (int i = 0; i < VKR_MAX_FIF; ++i) {
         auto cur_i = &item->frames[i];
 
         // Set config pointers
@@ -1188,7 +1186,7 @@ intern void process_rtexture_target_upsert_event(renderer *rndr, const rproxy_up
 intern void release_buffer_target_render_resources(renderer *rndr, rbuffer_target *item)
 {
     // Add in our deferred frees
-    for (u32 i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+    for (u32 i = 0; i < VKR_MAX_FIF; ++i) {
         deferred_free df{};
         df.type = DEFERRED_FREE_TYPE_BUFFER;
         df.buf = item->frames[i].buffer;
@@ -1219,7 +1217,7 @@ intern void process_rbuffer_target_upsert_event(renderer *rndr, const rproxy_ups
     // use it
     item->cfg = ev.cfg;
     item->cfg.user_data = item->name;
-    for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+    for (int i = 0; i < VKR_MAX_FIF; ++i) {
         auto cur_b = &item->frames[i];
         // Update config pointer
         cur_b->cfg = &item->cfg;
@@ -1283,7 +1281,7 @@ intern void process_rmaterial_upsert_event(renderer *rndr, const rproxy_upsert_r
     bitset_set_bit(ev.hndl.sid.si, rndr->pitems.materials.dirty.data);
 
     // Clear all settle bits
-    for (u8 fif = 0; fif < MAX_FRAMES_IN_FLIGHT; ++fif) {
+    for (u8 fif = 0; fif < VKR_MAX_FIF; ++fif) {
         bitset_clear_bit(ev.hndl.sid.si, rndr->pitems.materials.settle[fif].data);
     }
 }
@@ -1515,7 +1513,7 @@ intern void process_destroy_mat_event(renderer *rndr, const rmaterial_handle &hn
     asrt(item);
     clear_slot(&rndr->pitems.materials.items, hndl);
     bitset_clear_bit(hndl.sid.si, rndr->pitems.materials.dirty.data);
-    for (u8 fif = 0; fif < MAX_FRAMES_IN_FLIGHT; ++fif) {
+    for (u8 fif = 0; fif < VKR_MAX_FIF; ++fif) {
         bitset_clear_bit(hndl.sid.si, rndr->pitems.materials.settle[fif].data);
     }
 }
@@ -2355,7 +2353,7 @@ void init_imgui(renderer *rndr, const rbp_pass &pass, void *window)
     init_info.PipelineCache = VK_NULL_HANDLE;
     init_info.DescriptorPool = rndr->imgui.pool;
     init_info.Allocator = &rndr->vk.arenas.alloc_cbs;
-    init_info.MinImageCount = MAX_FRAMES_IN_FLIGHT;
+    init_info.MinImageCount = VKR_MAX_FIF;
     init_info.ImageCount = rndr->vk.inst.device.swapchain.images.size;
     init_info.RenderPass = rndr->imgui.rpass;
     init_info.Subpass = 0;
@@ -2406,24 +2404,31 @@ void terminate_imgui(renderer *rndr)
 bool init_renderer(renderer *rndr, const renderer_cfg &p)
 {
     asrt(p.platform->alloc_type != mem_alloc_type::POOL); // Cannot use pool arena here
+    asrt(p.total_vk_thread_cnt >= ((u8)p.thread_idx + p.ex_rndr_threads + 1));
+    
     rndr->mmax = p.mcounts;
     rndr->pf_arena = p.platform;
-    
+    rndr->thread_idx = p.thread_idx;
+    rndr->pt = *p.pform_timer;
+
+    // We temporarily set our renderer thread idx, then restore it at end of function
+    u8 cached_thread_idx = vkr_get_vk_thread_idx();
+    vkr_set_vk_thread_idx(rndr->thread_idx);
+
     // Carve out renderer arena amounts before render thread starts from the platform arena
     init_mem_arena_group(&rndr->arenas, p.arena_sizes, rndr->pf_arena, "rndr");
-    init_linear_arena(
-        &rndr->manifest_flinear, calculate_manifest_approximate_needed_capacity(rndr->mmax, sizeof(mdraw_ssbo_data)), rndr->pf_arena, "rmanifest");
-
-    vkr_arenas_cfg g_cfg = {.persistant_sz = 200 * MB_SIZE, .command_sz = 2 * MB_SIZE};
-    vkr_arenas_cfg per_fift_cfg = {.persistant_sz = 10 * MB_SIZE, .command_sz = 2 * MB_SIZE};
+    init_linear_arena(&rndr->manifest_flinear,
+                      calculate_manifest_approximate_needed_capacity(rndr->mmax, sizeof(mdraw_ssbo_data)),
+                      rndr->pf_arena,
+                      "rmanifest");
     rndr->window_pixel_size = get_window_pixel_size(p.win_hndl);
+
     // Vulkan
     vkr_cfg vkii{.app_name = "rdev",
                  .vi{1, 0, 0},
-                 .upstream = &rndr->arenas.free_list,
-                 .thread_count = ((u32)p.ex_rndr_threads + 1),
-                 .g_arena_cfg = g_cfg,
-                 .fif_t_arena_cfg = per_fift_cfg,
+                 .upstream = rndr->pf_arena,
+                 .thread_count = p.total_vk_thread_cnt,
+                 .g_arena_cfg = p.vk_thread_arena_sizes,
                  .log_verbosity = LOG_DEBUG,
                  .inst_create_flags = INST_CREATE_FLAGS,
                  .li_flags = VKR_LOG_INFO_NONE,
@@ -2434,9 +2439,7 @@ bool init_renderer(renderer *rndr, const renderer_cfg &p)
                  .validation_layer_names = VALIDATION_LAYERS,
                  .validation_layer_count = VALIDATION_LAYER_COUNT};
     s32 result = vkr_init(&vkii, &rndr->vk, rndr->window_pixel_size, p.win_hndl);
-    if (result != err_code::VKR_NO_ERROR) {
-        return false;
-    }
+    if (result != err_code::VKR_NO_ERROR) goto failure;
 
     // Blueprints
     init_blueprints(rndr);
@@ -2458,22 +2461,25 @@ bool init_renderer(renderer *rndr, const renderer_cfg &p)
                                rndr->vk.inst.device.qfams[VKR_QUEUE_FAM_TYPE_GFX].fam_ind,
                                VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
                                &rndr->vk);
-    if (result != err_code::VKR_NO_ERROR) return false;
+
+    if (result != err_code::VKR_NO_ERROR) goto failure;
 
     // Setup frames in flight
-    if (!init_frame_contexts(rndr, p.extra_rndr_threads)) return false;
+    if (!init_frame_contexts(rndr, p.ex_rndr_threads + 1)) goto failure;
 
     // Samplers - must come before descriptor set layouts
-    if (!init_global_samplers(rndr)) return false;
+    if (!init_global_samplers(rndr)) goto failure;
 
     // Descriptor set layouts
-    if (!init_global_descriptor_info(rndr, p.desc, p.acounts)) return false;
-
-    // Copy timer so it starts the same as platform thread timer
-    rndr->pt = *p.pform_timer;
+    if (!init_global_descriptor_info(rndr, p.desc, p.acounts)) goto failure;
 
     // Setup our indice and vert buffer sbuffer
+    vkr_set_vk_thread_idx(cached_thread_idx);
     return true;
+
+failure:
+    vkr_set_vk_thread_idx(cached_thread_idx);
+    return false;
 }
 
 // Every event type needs an overload here, even if it owns nothing - there is deliberately no catch all template so
@@ -2541,6 +2547,10 @@ void terminate_renderer(renderer *rndr)
 {
     ilog("Terminating");
 
+    // We temporarily set our renderer thread idx, then restore at end
+    u8 cached_thread_idx = vkr_get_vk_thread_idx();
+    vkr_set_vk_thread_idx(rndr->thread_idx);
+
     // Reset our linear arenas as this is the only way to make their logging show that they are empty
     reset_arena(&rndr->manifest_flinear);
     reset_arena(&rndr->arenas.scratch_flinear);
@@ -2556,7 +2566,7 @@ void terminate_renderer(renderer *rndr)
 
     // Anything still waiting on a fence is safe to free now that the device is idle - must come before the geometry
     // stream groups are terminated as virtual allocs have to be freed before their blocks are destroyed
-    for (idx_t i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
+    for (idx_t i = 0; i < VKR_MAX_FIF; ++i) {
         process_deferred_frees(rndr, i);
     }
 
@@ -2600,6 +2610,9 @@ void terminate_renderer(renderer *rndr)
     // Preserve this order just in case the passed in arena was a stack arena
     terminate_arena(&rndr->manifest_flinear);
     terminate_mem_arena_group(&rndr->arenas);
+
+    // Restore the thread idx
+    vkr_set_vk_thread_idx(cached_thread_idx);
 }
 
 } // namespace nslib

@@ -9,6 +9,8 @@
 namespace nslib
 {
 
+constexpr u8 PLATFORM_THREAD_IDX = 0;
+
 namespace err_code
 {
 enum platform
