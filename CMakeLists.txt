@@ -88,7 +88,7 @@ if(WIN32)
   endif()
 else() # Unix
   message("Unix build detected")
-  target_compile_options(${NSLIB_TARGET_NAME} PUBLIC -Wno-nullability-completeness)
+  target_compile_options(${NSLIB_TARGET_NAME} PUBLIC -Wno-nullability-completeness -Wformat)
   if(APPLE)
     message("Apple build detected")
   elseif(IS_RPI)

@@ -29,6 +29,12 @@
         }                                                                                                                                  \
     } while (0)
 
+#if defined(__GNUC__) || defined(__clang__)
+    #define PRINTF_FMT(fmt_idx, args_idx) __attribute__((format(printf, fmt_idx, args_idx)))
+#else
+    #define PRINTF_FMT(fmt_idx, args_idx)
+#endif
+
 struct tm;
 namespace nslib
 {
@@ -84,6 +90,6 @@ int logging_level(logging_ctxt *logger);
 void set_quiet_logging(logging_ctxt *logger, bool enable);
 int add_logging_fp(logging_ctxt *logger, FILE *fp, int level);
 int add_logging_callback(logging_ctxt *logger, const logging_cb_data &cb_data);
-void lprint(logging_ctxt *logger, int level, const char *file, const char *func, int line, const char *fmt, ...);
+void lprint(logging_ctxt *logger, int level, const char *file, const char *func, int line, const char *fmt, ...) PRINTF_FMT(6,7);
 
 } // namespace nslib

@@ -432,7 +432,7 @@ intern void create_textures(texture_pool *tex_pool)
     auto maria_face = create_asset(tex_pool, "maria-face");
     cstr err = load_texture(maria_face.item, "import/maria.png");
     if (err) {
-        wlog("Couldn't load texture: %s", ls(maria_face.item->name), err);
+        wlog("Couldn't load texture %s: %s", ls(maria_face.item->name), err);
     }
     err = load_texture(daniel_face.item, "import/daniel.png");
     if (err) {

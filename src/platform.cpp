@@ -6,6 +6,7 @@
     #include <pthread.h>
     #define PATH_SEP '/'
 #elif defined(PLATFORM_WIN32)
+    #define NOMINMAX
     #include <windows.h>
     #define PATH_SEP '\\'
 #endif

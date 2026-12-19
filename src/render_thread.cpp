@@ -11,6 +11,7 @@
 namespace nslib
 {
 
+#if defined(USE_IMGUI)
 // Both must run on the thread that owns the imgui allocator (the platform thread) -
 // IM_NEW/IM_DELETE route through rndr->imgui.fl, which is not thread-safe. The render
 // thread may READ the returned ImDrawData (RenderDrawData) but must never free it.
@@ -52,6 +53,7 @@ void free_imgui_draw_data(ImDrawData *dd)
     // pointer array - so no need to clear it first.
     IM_DELETE(dd);
 }
+#endif
 
 intern const u32 FRESH_BIT = make_flag<u32>(2);
 

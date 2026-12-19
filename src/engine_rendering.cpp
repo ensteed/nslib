@@ -653,6 +653,8 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
 {
     auto camt = get_camera_tbl(ssp.sr->cdb);
     auto tf_tbl = get_transform_tbl(ssp.sr->cdb);
+    asrt(camt);
+    asrt(tf_tbl);
 
     ss->step = ssp.step;
     ss->step_anchor_ns = ssp.step_anchor_ns;
@@ -698,6 +700,7 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
 
         // Render blueprint
         cur_dst_v->rbp = find_render_blueprint(*ssp.rndr, cur_src_v->bp);
+        asrt_log_msg(is_valid(cur_dst_v->rbp), "Could not find blueprint for id %s", ls(cur_src_v->bp));
 
         auto camtf = get_transform(*tf_tbl, camtf_idx);
         cur_dst_v->tf = camtf->rhndl;
@@ -713,6 +716,8 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
 
             // Default to draw_geometry if no callback is provided for viewport, at least for now
             auto entry = hmap_find(ssp.rjob_cbs, src_vp_pass->draw_cb);
+            asrt_log_msg(entry || !is_valid(src_vp_pass->draw_cb), "Could not find draw cb %s", ls(src_vp_pass->draw_cb));
+
             dst_vp_pass->draw_func = entry ? entry->val.render_func : draw_geometry;
             dst_vp_pass->draw_func_userp = nullptr;
             if (entry && entry->val.set_render_user_data) {
@@ -740,10 +745,12 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
                 dst_target->type = src_target->type == VIEW_TARGET_TYPE_BUFFER ? mslot_target_type::BUFFER : mslot_target_type::TEXTURE;
                 if (src_target->type == VIEW_TARGET_TYPE_BUFFER) {
                     auto b_hndl = hmap_find(&ssp.rndr->pitems.rtargets.buffer_id_map, src_target->target_id);
+                    asrt_log_msg(b_hndl, "Could not find target buffer %s", ls(src_target->target_id));
                     dst_target->b = b_hndl ? b_hndl->val : rbuffer_target_handle{};
                 }
                 else {
                     auto t_hndl = hmap_find(&ssp.rndr->pitems.rtargets.texture_id_map, src_target->target_id);
+                    asrt_log_msg(t_hndl, "Could not find target texture %s", ls(src_target->target_id));
                     dst_target->t.hndl = t_hndl ? t_hndl->val : rtexture_target_handle{};
                     dst_target->t.clear_val.type = mpass_clear_value::COLOR_TYPE_FLOAT;
                     dst_target->t.clear_val.depth = src_target->clear_val.depth;

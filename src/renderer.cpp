@@ -165,7 +165,7 @@ intern bool fill_geometry_layout_entry(geom_buffer_layout_entry *layout,
 
 intern void terminate_geometry_stream_group(geom_stream_group *gp, vkr_context *vk)
 {
-    ilog("Terminating geometry stream group %s (%lu)", gp->indice_stream.name, gp->id);
+    ilog("Terminating geometry stream group %s (%s)", gp->indice_stream.name, ls(gp->id));
     for (u32 i = 0; i < gp->layouts.size; ++i) {
         vmaDestroyVirtualBlock(gp->layouts[i].vert_block);
         for (u32 bufi = 0; bufi < gp->layouts[i].vert_streams.size; ++bufi) {
@@ -180,11 +180,11 @@ intern void terminate_geometry_stream_group(geom_stream_group *gp, vkr_context *
 
 intern void terminate_framebuffers_with_image(renderer *rndr, VkImageView iv)
 {
-    ilog("Destroying framebuffers for image view %p", iv);
+    ilog("Destroying framebuffers for image view 0x%llx", (ull)iv);
     for (auto sliter = slot_pool_begin(&rndr->fb_cache.items); is_valid(sliter); sliter = slot_pool_next(&rndr->fb_cache.items, sliter)) {
         // If it had one, we delete it and continue, otherwise we leave it alone and continue
         if (arr_find(&sliter.item->gpu_d.atts, iv)) {
-            ilog("-> destroying framebuffer %p", sliter.item->gpu_d.hndl, iv);
+            ilog("-> destroying framebuffer 0x%llx", (ull)sliter.item->gpu_d.hndl);
             vkr_terminate_framebuffer(&sliter.item->gpu_d, &rndr->vk);
             hmap_remove(&rndr->fb_cache.key_lut, sliter.item->key);
             release_slot(&rndr->fb_cache.items, sliter.hndl);
@@ -238,7 +238,7 @@ intern bool init_frame_contexts(renderer *rndr, sizet thread_cnt)
             if (result != err_code::VKR_NO_ERROR) {
                 return false;
             }
-            ilog("Created command pool %p with buffer %p", cur_fif->thread_pools[i].pool, cur_fif->thread_pools[i].buf);
+            ilog("Created command pool 0x%llx with buffer 0x%llx", (ull)cur_fif->thread_pools[i].pool, (ull)cur_fif->thread_pools[i].buf);
         }
     }
     ilog("Successfully initialized %lu render frames in flight", rndr->fifs.size);
@@ -254,7 +254,7 @@ intern void terminate_frame_contexts(renderer *rndr)
         vkr_terminate_fence(cur_fif->in_flight, &rndr->vk);
         vkr_terminate_semaphore(cur_fif->image_avail, &rndr->vk);
         for (u32 i = 0; i < cur_fif->thread_pools.size; ++i) {
-            ilog("Destroying command pool %p with buffer %p", cur_fif->thread_pools[i].pool, cur_fif->thread_pools[i].buf);
+            ilog("Destroying command pool 0x%llx with buffer 0x%llx", (ull)cur_fif->thread_pools[i].pool, (ull)cur_fif->thread_pools[i].buf);
             vkr_terminate_cmd_pool(cur_fif->thread_pools[i].pool, &rndr->vk);
         }
         arr_terminate(&cur_fif->thread_pools);
@@ -786,7 +786,7 @@ intern void init_gpu_resource_cache(renderer *rndr, gpu_resource_cache<T> *cache
 template<typename T, typename TermFunc>
 intern void terminate_gpu_resource_cache(renderer *rndr, gpu_resource_cache<T> *cache, TermFunc term_func, const char *lname)
 {
-    ilog("Terminating %u used %s (%u total size with %u free slots)",
+    ilog("Terminating %u used %s (%lu total size with %lu free slots)",
          get_slot_used_count(cache->items),
          lname,
          cache->items.slots.size,
@@ -842,8 +842,8 @@ intern void init_rproxy_items(rproxy_items *pitems, const renderer_cfg &rcfg, me
 
 intern void terminate_rproxy_items(rproxy_items *pitems, vkr_context *vk)
 {
-    ilog("Terminating render resources...\n%lu geoms, %lu textures, %lu mats, %lu techniques, %lu shdrs, %lu rtextargets, %lu rbuftargets, "
-         "%lu drawables, %lu transforms",
+    ilog("Terminating render resources...\n%u geoms, %u textures, %u mats, %u techniques, %u shdrs, %u rtextargets, %u rbuftargets, "
+         "%u drawables, %u transforms",
          get_slot_used_count(pitems->geometry),
          get_slot_used_count(pitems->textures),
          get_slot_used_count(pitems->materials.items),
@@ -2413,7 +2413,7 @@ bool init_renderer(renderer *rndr, const renderer_cfg &p)
 {
     asrt(p.platform->alloc_type != mem_alloc_type::POOL); // Cannot use pool arena here
     asrt(p.total_vk_thread_cnt >= ((u8)p.thread_idx + p.ex_rndr_threads + 1));
-    
+
     rndr->mmax = p.mcounts;
     rndr->pf_arena = p.platform;
     rndr->thread_idx = p.thread_idx;

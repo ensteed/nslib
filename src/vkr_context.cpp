@@ -68,12 +68,12 @@ intern void vk_gpu_alloc_cb(VmaAllocator allocator, uint32_t memory_type, VkDevi
     vkr_device *dev = (vkr_device *)devp;
     dev->vma_alloc.total_size += size;
 #if PRINT_MEM_GPU_ALLOC
-    dlog("Allocator %p with mem type %d allocated ptr %p of size %lu - new total size %lu",
-         allocator,
+    dlog("Allocator %p with mem type %u allocated device memory 0x%llx of size %llu - new total size %llu",
+         (void *)allocator,
          memory_type,
-         memory,
-         size,
-         dev->vma_alloc.total_size);
+         (ull)memory,
+         (ull)size,
+         (ull)dev->vma_alloc.total_size);
 #endif
 }
 
@@ -82,12 +82,12 @@ intern void vk_gpu_free_cb(VmaAllocator allocator, uint32_t memory_type, VkDevic
     vkr_device *dev = (vkr_device *)devp;
     dev->vma_alloc.total_size -= size;
 #if PRINT_MEM_GPU_ALLOC
-    dlog("Allocator %p with mem type %d freeing ptr %p of size %lu - new total size %lu",
-         allocator,
+    dlog("Allocator %p with mem type %u freeing device memory 0x%llx of size %llu - new total size %llu",
+         (void *)allocator,
          memory_type,
-         memory,
-         size,
-         dev->vma_alloc.total_size);
+         (ull)memory,
+         (ull)size,
+         (ull)dev->vma_alloc.total_size);
 #endif
 }
 
@@ -746,7 +746,7 @@ int vkr_init_device(vkr_device *dev,
                 }
             }
             vkGetDeviceQueue(dev->hndl, qfams->qinfo[i].index, adjusted_ind, &dev->qfams[i].qs[qind]);
-            ilog("Getting queue %d from queue family %d: %p", adjusted_ind, qfams->qinfo[i].index, dev->qfams[i].qs[qind]);
+            ilog("Getting queue %d from queue family %d: 0x%llx", adjusted_ind, qfams->qinfo[i].index, (ull)dev->qfams[i].qs[qind]);
         }
     }
 
@@ -1060,7 +1060,7 @@ int vkr_init_swapchain(vkr_swapchain *sw_info, vkr_context *vk, const svec2 &win
         }
     }
 
-    ilog("Successfully set up swapchain with %d image views", sw_info->image_views.size);
+    ilog("Successfully set up swapchain with %zu image views", sw_info->image_views.size);
     vkr_terminate_pdevice_swapchain_support(&swap_support);
 
     return err_code::VKR_NO_ERROR;
@@ -2007,7 +2007,7 @@ s32 vkr_blocking_queue_submit(VkQueue queue, const VkCommandBuffer *cmd_bufs, u3
     err = vkWaitForFences(vk->inst.device.hndl, 1, &submit_fence, VK_TRUE, UINT64_MAX);
     vkr_terminate_fence(submit_fence, vk);
     if (err != VK_SUCCESS) {
-        wlog("Failed to wait for fence %d with vulkan error %d", submit_fence, err);
+        wlog("Failed to wait for fence 0x%llx with vulkan error %d", (ull)submit_fence, err);
         return err_code::VKR_COPY_BUFFER_WAIT_FENCE_FAIL;
     }
     return err_code::VKR_NO_ERROR;

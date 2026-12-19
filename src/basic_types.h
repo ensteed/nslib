@@ -51,6 +51,15 @@
     #define asrt_break(msg) assert(!msg)
 #endif
 
+#define asrt_log_msg(expr, msg, ...)                                                                                                       \
+    do {                                                                                                                                   \
+        b8 asrt_ok = (expr);                                                                                                               \
+        if (!asrt_ok) {                                                                                                                    \
+            elog(msg, __VA_ARGS__);                                                                                                        \
+        }                                                                                                                                  \
+        asrt(asrt_ok);                                                                                                                     \
+    } while (0)
+
 #define asrt_log(expr)                                                                                                                     \
     do {                                                                                                                                   \
         b8 asrt_ok = (expr);                                                                                                               \
@@ -70,6 +79,9 @@ using s32 = int32_t;
 using u32 = uint32_t;
 using s64 = int64_t;
 using u64 = uint64_t;
+// For printing 64 bit values (handles etc) - cast to ull and use %llu/%llx, which is correct on every platform where
+// u64 itself has no single printf specifier (unsigned long on 64 bit linux, unsigned long long on 32 bit arm/windows)
+using ull = unsigned long long;
 using uchar = unsigned char;
 using wchar = wchar_t;
 using c16 = char16_t;
@@ -95,7 +107,11 @@ struct mem_arena_group_sizes
 };
 
 // Zero base
-template<class T> constexpr T make_flag(u32 bit) { return T(1) << bit; }
+template<class T>
+constexpr T make_flag(u32 bit)
+{
+    return T(1) << bit;
+}
 
 using idx_t = u32;
 using key_t = u64;

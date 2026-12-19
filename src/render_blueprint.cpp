@@ -218,7 +218,7 @@ rblueprint_ref create_render_blueprint(renderer *rndr, const char *name)
     strncpy(ref.item->name, name, SMALL_STR_LEN - 1);
     ref.item->id = make_rid(ref.item->name);
     hmap_insert(&rndr->blueprint_id_map, ref.item->id, ref.hndl);
-    ilog("Created render blueprint %s with id %lu", name, ref.item->id);
+    ilog("Created render blueprint %s with id %s", name, ls(ref.item->id));
     return ref;
 }
 

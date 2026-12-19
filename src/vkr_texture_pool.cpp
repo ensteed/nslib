@@ -267,7 +267,7 @@ b8 vkr_init_texture_pool(vkr_texture_pool *pool, const vkr_texture_pool_cfg &cfg
 void vkr_terminate_texture_pool(vkr_texture_pool *pool)
 {
     asrt(pool && pool->vk);
-    ilog("Terminating texture pool %s with %u of %u used", pool->image.mem_info.pName, get_slot_used_count(pool->tpool), pool->tpool.slots.size);
+    ilog("Terminating texture pool %s with %u of %zu used", pool->image.mem_info.pName, get_slot_used_count(pool->tpool), pool->tpool.slots.size);
     vkr_terminate_image_view(pool->view, pool->vk);
     vkr_terminate_image(&pool->image, pool->vk);
     terminate_slot_pool(&pool->tpool);

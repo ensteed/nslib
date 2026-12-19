@@ -505,7 +505,7 @@ void test_hashsets()
     ilog("Found value %c", fnd->val);
     fnd = hset_find(&hs1, 'z');
     if (fnd) {
-        ilog("Found value %s for key %s", fnd->val);
+        ilog("Found value %c", fnd->val);
     }
     else {
         ilog("Could not find key %c", 'z');
@@ -635,7 +635,7 @@ void test_hashmaps()
     ilog("Found value %s for key %c", ls(fnd->val), fnd->key);
     fnd = hmap_find(&hm1, 'z');
     if (fnd) {
-        ilog("Found value %s for key %s", ls(fnd->val));
+        ilog("Found value %s for key %c", ls(fnd->val), fnd->key);
     }
     else {
         ilog("Could not find key %c", 'z');

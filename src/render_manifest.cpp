@@ -909,7 +909,7 @@ bool execute_manifest(rmanifest *m)
             cur_rj->cb(p, cur_rj->cb_user);
         }
         else {
-            wlog("No draw function assigned for render-job %d (pass-id:%u view-id:%u rbp-pass:%s vkpass:%p blueprint:%s)",
+            wlog("No draw function assigned for render-job %u (pass-id:%u view-id:%u rbp-pass:%s vkpass:%lu blueprint:%s)",
                  rji,
                  cur_rj->mp,
                  cur_rj->mv,
@@ -967,12 +967,13 @@ idx_t push_pass(rmanifest *m, const mpass_params &p)
     arr_resize(&m->passes, pind + 1);
     auto rbp = get_render_blueprint(m->rndr, p.rbp);
     auto rbpp_element = hmap_find(&rbp->pass_idmap, p.rbpp);
+    asrt(rbpp_element);
     auto rbpp = &rbp->passes[rbpp_element->val];
     auto added_p = &m->passes[pind];
     added_p->rbp = p.rbp;
     added_p->rbpp = rbpp_element->val;
 
-    if (p.assignments && p.assignment_count != 0) {
+    if (p.assignments) {
         asrt(p.assignment_count == rbpp->slots.size);
         arr_resize(&added_p->slot_assignments, p.assignment_count);
         for (sizet i = 0; i < added_p->slot_assignments.size; ++i) {
