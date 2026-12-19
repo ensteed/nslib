@@ -38,6 +38,7 @@ constexpr f64 MAX_CATCHUP_FRAMES = 4;
 constexpr s64 FIXED_STEP_NS = 16666667;
 constexpr f64 FIXED_DT = NSEC_TO_SEC(FIXED_STEP_NS); // only for simulate()
 constexpr s64 MAX_CATCHUP_NS = FIXED_STEP_NS * MAX_CATCHUP_FRAMES;
+constexpr render_thread_mode CURRENT_THREAD_MODE = RENDER_THREAD_MODE_INLINE;
 
 // Default texture pool configs
 const rtexture_pool_cfg TPOOL_CFGS[] = {
@@ -449,6 +450,7 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     p.win_hndl = ctxt->win_hndl;
     p.platform = &ctxt->arenas.free_list;
     p.pform_timer = &ctxt->time_pts;
+
     if (!init_renderer(&app->rndr, p)) return false;
 
     app->main_geom_stream_gp = setup_geometry_stream_group(&app->rndr);
@@ -484,7 +486,7 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     // Last thing in init: past here the render thread is live and the blueprint set is frozen.
     render_thread_cfg rt_cfg{};
     rt_cfg.rndr = &app->rndr;
-    rt_cfg.mode = nslib::RENDER_THREAD_MODE_INLINE;
+    rt_cfg.mode = CURRENT_THREAD_MODE;
     rt_cfg.sim_snapshot_arena_size = 2 * MB_SIZE;
     rt_cfg.platform_snapshot_arena_size = 20 * KB_SIZE;
     rt_cfg.fixed_timestep_ns = FIXED_STEP_NS;

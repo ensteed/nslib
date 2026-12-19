@@ -1744,7 +1744,7 @@ void vkr_terminate_surface(vkr_context *vk, VkSurfaceKHR surface)
     vkDestroySurfaceKHR(vk->inst.hndl, surface, &vk->arenas.alloc_cbs);
 }
 
-void vkr_register_vk_thread(vk_arenas *arenas, u8 thread_idx)
+void vkr_set_vk_thread_idx(vk_arenas *arenas, u8 thread_idx)
 {
     asrt(thread_idx < arenas->thread_count);
     g_vk_thread_idx = thread_idx;

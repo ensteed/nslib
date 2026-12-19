@@ -700,7 +700,7 @@ void vkr_terminate(vkr_context *vk);
 // Must be called by each thread before it issues any Vulkan work.
 // thread_idx must be in [0, vkr_cfg::thread_count). The main thread is
 // pre-registered as index 0 inside vkr_init.
-void vkr_register_vk_thread(vk_arenas *arenas, u8 thread_idx);
+void vkr_set_vk_thread_idx(vk_arenas *arenas, u8 thread_idx);
 
 s32 vkr_begin_cmd_buf(VkCommandBuffer hndl, VkCommandBufferUsageFlags flags);
 s32 vkr_end_cmd_buf(VkCommandBuffer hndl);

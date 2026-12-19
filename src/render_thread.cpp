@@ -123,7 +123,7 @@ intern void render_thread_proc(void *arg)
 {
     ilog("Starting render thread");
     auto rt = (render_thread *)arg;
-    vkr_register_vk_thread(&rt->cfg.rndr->vk.arenas, 1);
+    vkr_set_vk_thread_idx(&rt->cfg.rndr->vk.arenas, RENDER_THREAD_IDX);
     while (!rt->shutdown.load(std::memory_order_relaxed)) {
         apply_snapshot(&rt->sim_ss, [rt]() { apply_sim_snapshot(rt); });
         apply_snapshot(&rt->pf_ss, [rt]() { apply_platform_snapshot(rt); });

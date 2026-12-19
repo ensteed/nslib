@@ -22,14 +22,14 @@ u32 get_slot_used_count(const rtexture_registry &reg)
 b8 init_rtexture_registry(rtexture_registry *reg, const rtexture_regisitry_cfg &cfg)
 {
     ilog("Initializing texture registry with %u pools", cfg.pool_count);
-    hmap_init(&reg->pmap, cfg.persist_fl, cfg.pool_count * 2);
-    arr_init(&reg->pools, cfg.persist_fl, cfg.pool_count);
+    hmap_init(&reg->pmap, cfg.platform_fl, cfg.pool_count * 2);
+    arr_init(&reg->pools, cfg.render_fl, cfg.pool_count);
     arr_resize(&reg->pools, cfg.pool_count, vkr_texture_pool{});
     for (u32 i = 0; i < reg->pools.size; ++i) {
         vkr_texture_pool_cfg dst{};
         dst.tmeta = cfg.cfgs[i].tmeta;
-        dst.persist_fl = cfg.persist_fl;
-        dst.slot_alloc_fl = cfg.slot_alloc_fl;
+        dst.persist_fl = cfg.render_fl;
+        dst.slot_alloc_fl = cfg.platform_fl;
         dst.scratch_stack = cfg.scratch_stack;
         dst.image_usage = {VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT};
         dst.pool_name = cfg.cfgs[i].pool_name;

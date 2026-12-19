@@ -43,9 +43,9 @@ struct rtexture_pool_cfg
 
 struct rtexture_regisitry_cfg
 {
-    mem_arena *persist_fl;
+    mem_arena *render_fl;
     // Backs the slot allocator half of each pool's slot pool - whoever reserves/frees slots owns it
-    mem_arena *slot_alloc_fl;
+    mem_arena *platform_fl;
     mem_arena *scratch_stack;
     u32 pool_count;
     const rtexture_pool_cfg *cfgs;

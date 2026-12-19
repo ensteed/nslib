@@ -27,6 +27,9 @@ using build_manifest_cb = void(rmanifest *m, const sim_snapshot &ss, const platf
 using apply_sim_snapshot_cb = void(renderer *r, const sim_snapshot &ss, void *user);
 using apply_platform_snapshot_cb = void(renderer *r, const platform_snapshot &ss, void *user);
 
+constexpr u8 PLATFORM_THREAD_IDX = 0;
+constexpr u8 RENDER_THREAD_IDX = 1;
+
 struct render_thread_cfg
 {
     renderer *rndr; // already initialized

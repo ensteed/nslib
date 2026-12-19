@@ -1011,7 +1011,8 @@ struct renderer_cfg
 {
     void *win_hndl;
     mem_arena *platform;
-    sizet thread_count{1};
+    bool has_dedicated_thread{false};
+    u32 ex_rndr_threads{0};
     mem_arena_group_sizes arena_sizes;
     rpipeline_layout_cfg desc;
     rproxy_asset_max_counts acounts;

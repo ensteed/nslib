@@ -831,8 +831,8 @@ intern void init_rproxy_items(rproxy_items *pitems, const renderer_cfg &rcfg, me
     init_active_set_pool(&pitems->drawables, rcfg.acounts.drawables, pf_arena, &rndr_arenas->free_list);
     init_ssbo_set_pool(&pitems->transforms, rcfg.acounts.transforms, rcfg.desc.transform.user_data_sz, pf_arena, &rndr_arenas->free_list);
     rtexture_regisitry_cfg cfg{
-        .persist_fl = &rndr_arenas->free_list,
-        .slot_alloc_fl = pf_arena,
+        .render_fl = &rndr_arenas->free_list,
+        .platform_fl = pf_arena,
         .scratch_stack = &rndr_arenas->stack,
         .pool_count = rcfg.texture_pool_count,
         .cfgs = rcfg.texture_pool_cfgs,
@@ -2421,7 +2421,7 @@ bool init_renderer(renderer *rndr, const renderer_cfg &p)
     vkr_cfg vkii{.app_name = "rdev",
                  .vi{1, 0, 0},
                  .upstream = &rndr->arenas.free_list,
-                 .thread_count = 1,
+                 .thread_count = ((u32)p.ex_rndr_threads + 1),
                  .g_arena_cfg = g_cfg,
                  .fif_t_arena_cfg = per_fift_cfg,
                  .log_verbosity = LOG_DEBUG,
@@ -2461,7 +2461,7 @@ bool init_renderer(renderer *rndr, const renderer_cfg &p)
     if (result != err_code::VKR_NO_ERROR) return false;
 
     // Setup frames in flight
-    if (!init_frame_contexts(rndr, p.thread_count)) return false;
+    if (!init_frame_contexts(rndr, p.extra_rndr_threads)) return false;
 
     // Samplers - must come before descriptor set layouts
     if (!init_global_samplers(rndr)) return false;
