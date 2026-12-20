@@ -294,6 +294,7 @@ struct mview_params
     const mview_meta *vmeta;
     const mat4 *proj;
     rtransform_handle view_tf;
+    const mat4 *view;
     // SSBO user data
     const void *ssbo_user_data;
 };

@@ -1004,7 +1004,7 @@ u32 push_slot_assignment(rmanifest *m, idx_t mpass_i, const mpass_slot_assignmen
 idx_t push_view(rmanifest *m, const mview_params &p)
 {
     idx_t mview = (idx_t)m->views.size;
-    arr_emplace_back(&m->views, *p.vmeta, *p.proj, p.view_tf, mat4{}, p.ssbo_user_data);
+    arr_emplace_back(&m->views, *p.vmeta, *p.proj, p.view_tf, *p.view, p.ssbo_user_data);
     return mview;
 }
 

@@ -149,7 +149,7 @@ const renderer_cfg RNDR_CFG{
     .texture_pool_cfgs = TPOOL_CFGS,
 };
 
-struct camera_controller
+struct edit_camera_controller
 {
     f32 yaw;
     f32 pitch;
@@ -184,7 +184,7 @@ struct rdev_app_ctxt
 
     svec2 movement;
     idx_t main_editor_vp{0};
-    camera_controller cc;
+    edit_camera_controller cc;
 
     u32 cube_1;
     u32 plane_1;
@@ -251,9 +251,6 @@ intern void teardown_editor_viewports(array<editor_viewport> *vps)
 
 intern void setup_camera_controller(platform_ctxt *ctxt, rdev_app_ctxt *app)
 {
-    // TODO need a more robust way besides a void* for sending some data with input events.. maybe
-    // Create camera
-
     // Add our input trigger functions
     auto cam_turn_func = [](const input_trigger &t, void *data) {
         auto app = (rdev_app_ctxt *)data;
@@ -264,39 +261,33 @@ intern void setup_camera_controller(platform_ctxt *ctxt, rdev_app_ctxt *app)
 
         cc->yaw += delta.x * cc->speed;
         cc->pitch = math::clamp(cc->pitch - delta.y * cc->speed, -cc->pitch_limit, cc->pitch_limit);
-        cam->rot = math::orientation(vec4{{0, 0, 1}, cc->yaw}) * math::orientation(vec4{{1, 0, 0}, cc->pitch});
     };
 
     auto move_forward_action = [](const input_trigger &t, void *data) {
-        // auto app = (rdev_app_ctxt *)data;
-        // auto cam_tbl = get_camera_tbl(&app->rgn.cdb);
-        // auto cam = get_camera(cam_tbl, find_camera(*cam_tbl, app->cam_id));
-        // f32 amnt = (t.ev->key.action - 1) * -2 + 1;
-        // (cam->pi.ptype != CAMERA_PROJ_TYPE_ORTHO) ? app->movement.y += amnt : app->movement.y -= amnt;
+        auto app = (rdev_app_ctxt *)data;
+        f32 amnt = (t.ev->key.action - 1) * -2 + 1;
+        app->movement.y += amnt;
     };
     auto move_back_action = [](const input_trigger &t, void *data) {
-        // auto app = (rdev_app_ctxt *)data;
-        // auto cam_tbl = get_camera_tbl(&app->rgn.cdb);
-        // auto cam = get_camera(cam_tbl, find_camera(*cam_tbl, app->cam_id));
-        // f32 amnt = (t.ev->key.action - 1) * -2 + 1;
+        auto app = (rdev_app_ctxt *)data;
+        f32 amnt = (t.ev->key.action - 1) * -2 + 1;
+        app->movement.y -= amnt;
         // (cam->pi.ptype != CAMERA_PROJ_TYPE_ORTHO) ? app->movement.y -= amnt : app->movement.y += amnt;
     };
     auto move_right_action = [](const input_trigger &t, void *data) {
-        // auto app = (rdev_app_ctxt *)data;
-        // app->movement.x += (t.ev->key.action - 1) * (-2) + 1;
+        auto app = (rdev_app_ctxt *)data;
+        app->movement.x += (t.ev->key.action - 1) * (-2) + 1;
     };
     auto move_left_action = [](const input_trigger &t, void *data) {
-        // auto app = (rdev_app_ctxt *)data;
-        // app->movement.x -= (t.ev->key.action - 1) * (-2) + 1;
+        auto app = (rdev_app_ctxt *)data;
+        app->movement.x -= (t.ev->key.action - 1) * (-2) + 1;
     };
 
     auto ortho_zoom_action = [](const input_trigger &t, void *data) {
-        // auto app = (rdev_app_ctxt *)data;
-        // auto cam_tbl = get_camera_tbl(&app->rgn.cdb);
-        // idx_t cam_idx = find_camera(*cam_tbl, app->cam_id);
-        // auto cam = get_camera(cam_tbl, cam_idx);
-        // if (cam->pi.ptype != CAMERA_PROJ_TYPE_ORTHO) return;
-        // set_camera_fov(cam_tbl, cam_idx, cam->pi.fov * (1.0f - t.ev->mwheel.delta.y * 0.1f));
+        auto app = (rdev_app_ctxt *)data;
+        auto cam = &app->editor_viewports[app->main_editor_vp].cam;
+        if (cam->proj.ptype != CAMERA_PROJ_TYPE_ORTHO) return;
+        cam->proj.fov *= (1.0f - t.ev->mwheel.delta.y * 0.1f);
     };
 
     set_input_trigger(&app->stack, "cam-turn", {cam_turn_func, app});
@@ -644,6 +635,17 @@ intern void build_imgui_displays()
 }
 #endif
 
+intern void update_editor_cam(rdev_app_ctxt *app, double dt)
+{
+    auto cam = &app->editor_viewports[app->main_editor_vp].cam;
+    cam->rot = math::orientation(vec4{{0, 0, 1}, app->cc.yaw}) * math::orientation(vec4{{1, 0, 0}, app->cc.pitch});
+    if (app->movement != svec2{}) {
+        auto right = math::right_vec(cam->rot);
+        vec3 forward_or_up = cam->proj.ptype == CAMERA_PROJ_TYPE_ORTHO ? math::up_vec(cam->rot) : math::target_vec(cam->rot);
+        cam->pos += (right * app->movement.x + forward_or_up * app->movement.y) * dt * 10;
+    }
+}
+
 intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
 {
     auto tf_tbl = get_transform_tbl(&app->rgn.cdb);
@@ -720,6 +722,8 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
         build_snapshot(ss, ssp);
         submit_sim_step(&app->rt);
     }
+
+    update_editor_cam(app, NSEC_TO_SEC(frame_dt_ns));
 
     // Submit platform frame every iteration no matter what
     platform_snapshot *pf_ss = get_platform_write_slot(&app->rt);

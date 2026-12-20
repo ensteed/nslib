@@ -70,6 +70,7 @@ void add_render_jobs(rmanifest *m, const viewport_ss_entry *vps, u32 vp_count, u
             .vmeta = &cur_v->vdata,
             .proj = &cur_v->proj,
             .view_tf = cur_v->tf,
+            .view = &cur_v->view,
             .ssbo_user_data = cur_v->ssbo_user_data,
         };
 

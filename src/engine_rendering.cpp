@@ -877,10 +877,11 @@ void build_snapshot(platform_snapshot *ss, const build_platform_snapshot_params 
     // Viewports
     ss->editor_vp_count = ssp.vps.count;
     ss->editor_vps = mem_calloc<viewport_ss_entry>(ss->editor_vp_count, &ss->arena);
-    for (u32 src_view_i = 0; src_view_i < ssp.vps.count; ++src_view_i) {
+    for (u32 src_view_i = 0; src_view_i < ss->editor_vp_count; ++src_view_i) {
         auto cur_src_v = &ssp.vps.items[src_view_i];
         auto cur_dst_v = &ss->editor_vps[src_view_i];
         cur_dst_v->proj = calculate_projection_mat(cur_src_v->cam.proj);
+        cur_dst_v->tf = {};
         cur_dst_v->view = math::view_from_tr(cur_src_v->cam.pos, cur_src_v->cam.rot);
         fill_viewport(cur_dst_v, ssp.rndr, &ss->arena, *ssp.rjob_cbs, cur_src_v->vp);
     }
