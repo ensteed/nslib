@@ -17,12 +17,11 @@ enum render_payload_init_owner_ind
 enum render_thread_mode
 {
     RENDER_THREAD_MODE_INLINE,    // no thread; runs on the caller. debug / repro.
-    RENDER_THREAD_MODE_LOCKSTEP,  // thread; sim blocks until present. step 2.
-    RENDER_THREAD_MODE_PIPELINED, // thread; sim runs ahead. step 5.
+    RENDER_THREAD_MODE_PIPELINED, // thread; sim runs ahead.
 };
 
-// Runs on the render thread. Touch only m, p, and immutable assets - reaching through user
-// to read live sim state works in LOCKSTEP and corrupts in PIPELINED.
+// Runs on the render thread. Touch only m, the snapshots, and immutable assets - reaching through user
+// to read live sim state happens to work in INLINE and is a data race in PIPELINED.
 using build_manifest_cb = void(rmanifest *m, const sim_snapshot &ss, const platform_snapshot &pf_ss, void *user);
 using apply_sim_snapshot_cb = void(renderer *r, const sim_snapshot &ss, void *user);
 using apply_platform_snapshot_cb = void(renderer *r, const platform_snapshot &ss, void *user);

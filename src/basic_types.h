@@ -132,7 +132,7 @@ struct null_type
 template<typename T>
 struct array_view
 {
-    const T *items;
+    T *items;
     sizet count;
 };
 

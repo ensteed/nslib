@@ -43,6 +43,7 @@ struct viewport_ss_entry
     mview_meta vdata;
     mat4 proj;
     rtransform_handle tf;
+    mat4 view;
     static_array<viewport_ss_entry_pass, MAX_VIEWPORT_PASS_COUNT> passes;
 
     // Allocated on the snapshot arena (view ssbo user_data_sz bytes) and filled by the view ssbo capture_user_data_func on the sim thread.
@@ -62,7 +63,6 @@ struct drawable_ss_removal
     u32 step;
 };
 
-
 struct sim_snapshot
 {
     mem_arena arena;
@@ -79,8 +79,8 @@ struct sim_snapshot
     transform_ss_update *tf_updates;
     u32 tf_update_count;
 
-    viewport_ss_entry *viewports;
-    u32 viewport_ss_count;
+    viewport_ss_entry *scene_vps;
+    u32 scene_vp_count;
 
     transform_ss_removal *tf_removes;
     u32 tf_remove_count;
@@ -100,13 +100,15 @@ struct platform_snapshot
 #ifdef USE_IMGUI
     void *imgui_data;
 #endif
+    viewport_ss_entry *editor_vps;
+    u32 editor_vp_count;
 };
 
 template<typename T>
-void *capture_ssbo_user_data(sim_snapshot *ss, const ssbo_meta<T> &meta, const void *ssbo_sim_user)
+void *capture_ssbo_user_data(mem_arena *arena, const ssbo_meta<T> &meta, const void *ssbo_sim_user)
 {
     if (meta.user_data_sz == 0) return nullptr;
-    void *ret = mem_alloc(meta.user_data_sz, &ss->arena);
+    void *ret = mem_alloc(meta.user_data_sz, arena);
     return capture_ssbo_user_data(ret, meta.user_data_sz, meta, ssbo_sim_user);
 }
 

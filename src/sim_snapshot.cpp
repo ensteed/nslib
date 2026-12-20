@@ -4,7 +4,7 @@
 namespace nslib
 {
 
-u32 count_max_draws_per_job(const rdrawable_active_set_pool &dp, const rmaterial_ssbo_set_pool &mp, const rtechnique_pool &tp_for_my_bunghole)
+u32 count_max_draws_per_job(const rdrawable_active_set_pool &dp, const rmaterial_ssbo_set_pool &mp, const rtechnique_pool &tp)
 {
     u32 tot_count{};
     for (u32 ai = 0; ai < dp.active.size; ++ai) {
@@ -20,7 +20,7 @@ u32 count_max_draws_per_job(const rdrawable_active_set_pool &dp, const rmaterial
                 auto mat = get_slot_item(mp.items, cur_subg->mat);
                 if (!mat) continue;
                 for (u32 tech_i = 0; tech_i < mat->techs.size; ++tech_i) {
-                    auto tech = get_slot_item(tp_for_my_bunghole, mat->techs[tech_i]);
+                    auto tech = get_slot_item(tp, mat->techs[tech_i]);
                     if (tech) tot_count += tech->rpass_plines.size;
                 }
             }
@@ -46,7 +46,7 @@ void enqueue_draws(rmanifest *m)
                 auto cur_subg = &cur_d->items[subg_i];
                 auto mat = get_slot_item(mp.items, cur_subg->mat);
                 if (!mat) continue;
-                
+
                 for (u32 tech_i = 0; tech_i < mat->techs.size; ++tech_i) {
                     mdraw_params mdp{.transform_idx = cur_d->tform.sid.si,
                                      .geom = cur_subg->geom,
@@ -62,13 +62,10 @@ void enqueue_draws(rmanifest *m)
     }
 }
 
-void add_render_jobs(rmanifest *m, const sim_snapshot &ss)
+void add_render_jobs(rmanifest *m, const viewport_ss_entry *vps, u32 vp_count, u32 max_draws_per_job)
 {
-    u32 max_draws_per_job = count_max_draws_per_job(m->rndr->pitems.drawables, m->rndr->pitems.materials, m->rndr->pitems.techniques);
-    asrt(max_draws_per_job <= m->rndr->mmax.draw_calls_per_job);
-    
-    for (u32 view_i = 0; view_i < ss.viewport_ss_count; ++view_i) {
-        auto cur_v = &ss.viewports[view_i];
+    for (u32 view_i = 0; view_i < vp_count; ++view_i) {
+        auto cur_v = &vps[view_i];
         mview_params vparams{
             .vmeta = &cur_v->vdata,
             .proj = &cur_v->proj,
@@ -102,7 +99,10 @@ void add_render_jobs(rmanifest *m, const sim_snapshot &ss)
 void build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapshot &pf_ss)
 {
     m->pf_ss = &pf_ss;
-    add_render_jobs(m, ss);
+    u32 max_draws_per_job = count_max_draws_per_job(m->rndr->pitems.drawables, m->rndr->pitems.materials, m->rndr->pitems.techniques);
+    asrt(max_draws_per_job <= m->rndr->mmax.draw_calls_per_job);
+    add_render_jobs(m, ss.scene_vps, ss.scene_vp_count, max_draws_per_job);
+    add_render_jobs(m, pf_ss.editor_vps, pf_ss.editor_vp_count, max_draws_per_job);
     enqueue_draws(m);
 }
 
@@ -130,7 +130,7 @@ void apply_sim_snapshot(renderer *r, const sim_snapshot &ss)
         // updated and SSBO cur gets set to it
         if (!rt) {
             rt = place_slot(&r->pitems.transforms.items, cur_tf->hndl);
-            rt->cur = build_mat4_from_trs(cur_tf->prev_step);
+            rt->cur = model_from_trs(cur_tf->prev_step);
         }
 
         // Skip updates we already applied - a transform is resent until its step is confirmed, so the same step

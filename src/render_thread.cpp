@@ -79,7 +79,7 @@ intern void apply_platform_snapshot(render_thread *rt)
     rt->cfg.apply_pf_ss(rt->cfg.rndr, *ss, rt->cfg.apply_pf_ss_user);
 }
 
-// The one place a frame actually gets rendered. INLINE and LOCKSTEP both land here, so the
+// The one place a frame actually gets rendered. INLINE and PIPELINED both land here, so the
 // only difference between the modes is which thread the call happens on.
 intern bool render_one_frame(render_thread *rt)
 {
@@ -178,6 +178,12 @@ bool init_render_thread(render_thread *rt, mem_arena *upstream, const render_thr
     tdesc.idx = rt->cfg.rndr->thread_idx;
     tdesc.name = "render";
     if (!start_thread(&rt->thrd, tdesc, render_thread_proc, rt)) {
+        // Nothing is left for the caller to terminate on failure
+        elog("Failed to start render thread");
+        for (int i = 0; i < RENDER_PAYLOAD_COUNT; ++i) {
+            terminate_arena(&rt->pf_ss.payloads[i].arena);
+            terminate_arena(&rt->sim_ss.payloads[i].arena);
+        }
         return false;
     }
     return true;

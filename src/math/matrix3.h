@@ -463,6 +463,16 @@ quaternion<T> orientation(const matrix3<T> &rotation)
     return ret;
 }
 
+template<floating_pt T>
+quaternion<T> look_at_orientation(const vector3<T> &eye_pos, const vector3<T> &target_pos, const vector3<T> &up_dir = {0, 1, 0})
+{
+    matrix3<T> rot;
+    rot[2] = normalize(target_pos - eye_pos);
+    rot[0] = normalize(cross(up_dir, rot[2]));
+    rot[1] = cross(rot[2], rot[0]);
+    return orientation(transpose(rot));
+}
+
 template<class T>
 matrix3<T> scaling_mat(const vector3<T> &scale)
 {

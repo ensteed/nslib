@@ -2448,7 +2448,11 @@ bool init_renderer(renderer *rndr, const renderer_cfg &p)
                  .validation_layer_count = VALIDATION_LAYER_COUNT,
                  .vsync = p.vsync};
     s32 result = vkr_init(&vkii, &rndr->vk, rndr->window_pixel_size, p.win_hndl);
-    if (result != err_code::VKR_NO_ERROR) goto failure;
+    if (result != err_code::VKR_NO_ERROR) {
+        // vkr_init tears down its own partial state on failure
+        elog("Failed to initialize vulkan (code %d)", result);
+        goto fail_arenas;
+    }
 
     // Blueprints
     init_blueprints(rndr);
@@ -2471,22 +2475,56 @@ bool init_renderer(renderer *rndr, const renderer_cfg &p)
                                VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
                                &rndr->vk);
 
-    if (result != err_code::VKR_NO_ERROR) goto failure;
+    if (result != err_code::VKR_NO_ERROR) {
+        elog("Failed to initialize transient command pool (code %d)", result);
+        goto fail_vk;
+    }
 
     // Setup frames in flight
-    if (!init_frame_contexts(rndr, p.ex_rndr_threads + 1)) goto failure;
+    if (!init_frame_contexts(rndr, p.ex_rndr_threads + 1)) {
+        elog("Failed to initialize frame contexts");
+        goto fail_frame_ctxts;
+    }
 
     // Samplers - must come before descriptor set layouts
-    if (!init_global_samplers(rndr)) goto failure;
+    if (!init_global_samplers(rndr)) {
+        elog("Failed to initialize global samplers");
+        goto fail_samplers;
+    }
 
     // Descriptor set layouts
-    if (!init_global_descriptor_info(rndr, p.desc, p.acounts)) goto failure;
+    if (!init_global_descriptor_info(rndr, p.desc, p.acounts)) {
+        elog("Failed to initialize global descriptor info");
+        goto fail_desc_info;
+    }
 
     // Setup our indice and vert buffer sbuffer
     vkr_set_vk_thread_idx(cached_thread_idx);
     return true;
 
-failure:
+    // Failure unwind - reverse of the init order above, each label falling through to the ones below it. A step that
+    // fails jumps to its own label as it may be partially built - its terminate is safe on that since the renderer
+    // starts zeroed and destroying a null vulkan handle is a no-op. On return false nothing is left to terminate.
+fail_desc_info:
+    terminate_global_descriptor_info(rndr);
+fail_samplers:
+    terminate_global_samplers(rndr);
+fail_frame_ctxts:
+    terminate_frame_contexts(rndr);
+    vkr_terminate_cmd_pool(rndr->transient_pool, &rndr->vk);
+fail_vk:
+    terminate_rproxy_items(&rndr->pitems, &rndr->vk);
+    terminate_geometry_stream_groups(rndr);
+    terminate_gpu_resource_cache(
+        rndr, &rndr->fb_cache, [rndr](vkr_framebuffer *fb) { vkr_terminate_framebuffer(fb, &rndr->vk); }, "framebuffers");
+    terminate_gpu_resource_cache(
+        rndr, &rndr->pline_cache, [rndr](gpu_handle *pl) { vkr_terminate_pipeline(*((VkPipeline *)pl), &rndr->vk); }, "pipelines");
+    terminate_blueprints(rndr);
+    vkr_terminate(&rndr->vk);
+fail_arenas:
+    // Preserve this order just in case the passed in arena was a stack arena
+    terminate_arena(&rndr->manifest_flinear);
+    terminate_mem_arena_group(&rndr->arenas);
     vkr_set_vk_thread_idx(cached_thread_idx);
     return false;
 }

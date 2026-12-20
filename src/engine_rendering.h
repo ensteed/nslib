@@ -105,7 +105,7 @@ struct build_sim_snapshot_params
     const sim_region *sr;
     const asset_cache *cg;
     const render_job_cb_hmap *rjob_cbs;
-    array_view<scene_viewport> vps;
+    array_view<const scene_viewport> vps;
     const renderer *rndr;
 };
 
@@ -115,6 +115,9 @@ struct build_platform_snapshot_params
     f32 dt;
     f64 elapsed;
     svec2 window_pixel_size;
+    const render_job_cb_hmap *rjob_cbs;
+    array_view<const editor_viewport> vps;
+    const renderer *rndr;
 };
 
 struct material_ssbo_user_data

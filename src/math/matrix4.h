@@ -250,6 +250,12 @@ matrix4<T> perspective_hfov(T fov_h_deg, T aspect_ratio, T z_near, T z_far)
     return ret;
 }
 
+template<floating_pt T>
+matrix4<T> view_from_tr(const vector3<T> &pos, const quaternion<T> &orient)
+{
+    matrix3<T> rot = rotation_mat(conjugate(orient)); // R^T
+    return {rot, T(-1) * (rot * pos)};
+}
 
 template<floating_pt T>
 matrix4<T> look_at(const vector3<T> &eye_pos, const vector3<T> &target_pos, const vector3<T> &up_dir = {0, 1, 0})

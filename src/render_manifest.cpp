@@ -765,10 +765,10 @@ intern void update_transform_bitset(array<u64> *bitset,
             // set prev to cur.
             if (settle_bitset && cur_tf->update_step == sim_step) {
                 auto interp = interpolate_trs(cur_tf->prev_step, cur_tf->cur_step, alpha);
-                cur_tf->cur = build_mat4_from_trs(interp);
+                cur_tf->cur = model_from_trs(interp);
             }
             else if (settle_bitset) {
-                cur_tf->cur = build_mat4_from_trs(cur_tf->cur_step);
+                cur_tf->cur = model_from_trs(cur_tf->cur_step);
                 unset_flags((*bitset)[tf_bitset_entry_i], flag);
                 for (u8 fif = 0; fif < VKR_MAX_FIF; ++fif) {
                     set_flags(settle_bitset[fif][tf_bitset_entry_i], flag);
@@ -825,7 +825,7 @@ intern void update_ssbo_blocks(rmanifest *m)
         auto cur_v = &m->views[view_i];
         auto ssbo_block = get_ssbo_item_block(view_i, m->fif, view_ssbo->d);
         auto tf_item = get_slot_item(tfs->items, cur_v->view_tf);
-        mat4 view = tf_item ? math::inverse(tf_item->cur) : mat4{};
+        mat4 view = tf_item ? math::inverse(tf_item->cur) : cur_v->view;
         view_ssbo->fill_block_func(ssbo_block, {.proj = cur_v->proj, .view = view}, cur_v->ssbo_user_data);
     }
 
@@ -1004,7 +1004,7 @@ u32 push_slot_assignment(rmanifest *m, idx_t mpass_i, const mpass_slot_assignmen
 idx_t push_view(rmanifest *m, const mview_params &p)
 {
     idx_t mview = (idx_t)m->views.size;
-    arr_emplace_back(&m->views, *p.vmeta, *p.proj, p.view_tf, p.ssbo_user_data);
+    arr_emplace_back(&m->views, *p.vmeta, *p.proj, p.view_tf, mat4{}, p.ssbo_user_data);
     return mview;
 }
 

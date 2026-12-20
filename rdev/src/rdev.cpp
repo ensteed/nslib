@@ -149,6 +149,14 @@ const renderer_cfg RNDR_CFG{
     .texture_pool_cfgs = TPOOL_CFGS,
 };
 
+struct camera_controller
+{
+    f32 yaw;
+    f32 pitch;
+    f32 pitch_limit{1000.0f};
+    f32 speed{4.0f};
+};
+
 struct rdev_app_ctxt
 {
     renderer rndr;
@@ -156,7 +164,8 @@ struct rdev_app_ctxt
     sim_region rgn;
     asset_cache cg;
     render_job_cb_hmap rjob_cbs;
-    array<scene_viewport> viewports;
+    array<scene_viewport> scene_viewports;
+    array<editor_viewport> editor_viewports;
 
     s64 accum_ns;
     s64 step_anchor_ns;
@@ -173,9 +182,9 @@ struct rdev_app_ctxt
 
     u32 main_geom_stream_gp;
 
-    u32 cam_id;
-    vec2 mpos;
     svec2 movement;
+    idx_t main_editor_vp{0};
+    camera_controller cc;
 
     u32 cube_1;
     u32 plane_1;
@@ -195,16 +204,22 @@ intern void terminate_render_draw_funcs(render_job_cb_hmap *rjobs)
     hmap_terminate(rjobs);
 }
 
-intern void setup_viewports(array<scene_viewport> *vps, mem_arena *arena, ent_id editor_cam)
+intern void setup_editor_viewports(array<editor_viewport> *vps, mem_arena *arena)
 {
     arr_init(vps, arena);
 
     // Create main viewport first
-    auto vp = arr_push_back(vps, {});
-    vp->bp = FWD_PBR_RBP_ID;
-    vp->camera = editor_cam;
-    vp->passes.size = 1;
-    auto cur_p = &vp->passes[0];
+    auto svp = arr_push_back(vps, {});
+    svp->vp.bp = FWD_PBR_RBP_ID;
+    svp->vp.passes.size = 1;
+    svp->cam.proj.aspect = 1000.0f / 800.0f;
+    svp->cam.proj.near_far = {0.1f, 1000.0f};
+    svp->cam.proj.fov = 90.0;
+    svp->cam.proj.fov_type = CAMERA_FOV_TYPE_HORIZONTAL;
+    svp->cam.proj.ptype = CAMERA_PROJ_TYPE_PERSPECTIVE;
+    svp->cam.rot = math::look_at_orientation(vec3{0.0f, 10.0f, -5.0f}, vec3{0.0f});
+
+    auto cur_p = &svp->vp.passes[0];
     cur_p->bp_pass = MAIN_PASS_ID;
     cur_p->draw_cb = MAIN_GEOMETRY_DRAW_FUNC_ID;
 
@@ -218,8 +233,8 @@ intern void setup_viewports(array<scene_viewport> *vps, mem_arena *arena, ent_id
     cur_p->targets[1].clear_val.stencil = DEFAULT_STENCIL_CLEAR;
 
 #ifdef USE_IMGUI
-    ++vp->passes.size;
-    cur_p = &vp->passes[1];
+    ++svp->vp.passes.size;
+    cur_p = &svp->vp.passes[1];
     cur_p->bp_pass = IMGUI_PASS_ID;
     cur_p->draw_cb = IMGUI_DRAW_FUNC_ID;
     cur_p->targets.size = 1;
@@ -229,7 +244,7 @@ intern void setup_viewports(array<scene_viewport> *vps, mem_arena *arena, ent_id
 #endif
 }
 
-intern void teardown_viewports(array<scene_viewport> *vps)
+intern void teardown_editor_viewports(array<editor_viewport> *vps)
 {
     arr_terminate(vps);
 }
@@ -238,71 +253,50 @@ intern void setup_camera_controller(platform_ctxt *ctxt, rdev_app_ctxt *app)
 {
     // TODO need a more robust way besides a void* for sending some data with input events.. maybe
     // Create camera
-    auto sz = get_window_pixel_size(ctxt->win_hndl);
-    auto cam = add_entity(&app->rgn, "Editor_Cam");
-    auto cam_tbl = get_camera_tbl(cam->cdb);
-    auto tf_tbl = get_transform_tbl(cam->cdb);
-    idx_t cam_comp = add_camera(cam_tbl, cam->id);
-    idx_t cam_tcomp = add_transform(tf_tbl, cam->id);
-
-    set_camera_fov(cam_tbl, cam_comp, 90.0f, nslib::CAMERA_FOV_TYPE_HORIZONTAL);
-    set_camera_near_far(cam_tbl, cam_comp, {0.1f, 1000.0f});
-    set_camera_aspect(cam_tbl, cam_comp, 1000.0f / 800.0f);
-    // set_camera_proj_type(cam_tbl, cam_comp, CAMERA_PROJ_TYPE_ORTHO);
-
-    auto cam_view = math::inverse(math::look_at(vec3{0.0f, 10.0f, -5.0f}, vec3{0.0f}, vec3{0.0f, 1.0f, 0.0f}));
-    update_transform_orientation(tf_tbl, cam_tcomp, math::orientation(cam_view));
-    update_transform_scale(tf_tbl, cam_tcomp, math::scaling_vec(cam_view));
-    update_transform_pos(tf_tbl, cam_tcomp, math::translation_vec(cam_view));
-    app->cam_id = cam->id;
 
     // Add our input trigger functions
     auto cam_turn_func = [](const input_trigger &t, void *data) {
         auto app = (rdev_app_ctxt *)data;
-        auto cam_ent = get_entity(&app->rgn, app->cam_id);
-        auto tf_tbl = get_transform_tbl(cam_ent->cdb);
-        idx_t camt_idx = find_transform(*cam_ent);
-        auto camt = get_transform(tf_tbl, camt_idx);
+        auto cc = &app->cc;
+        auto cam = &app->editor_viewports[app->main_editor_vp].cam;
 
         auto delta = t.ev->mmotion.norm_delta;
 
-        vec3 right = math::right_vec(camt->world.orientation);
-        f32 factor = 4;
-        vec4 horizontal = {right, -(f32)delta.y * factor};
-        vec4 vertical = {{0, 0, 1}, (f32)delta.x * factor};
-        update_transform_orientation(tf_tbl, camt_idx, math::orientation(vertical) * math::orientation(horizontal) * camt->world.orientation);
+        cc->yaw += delta.x * cc->speed;
+        cc->pitch = math::clamp(cc->pitch - delta.y * cc->speed, -cc->pitch_limit, cc->pitch_limit);
+        cam->rot = math::orientation(vec4{{0, 0, 1}, cc->yaw}) * math::orientation(vec4{{1, 0, 0}, cc->pitch});
     };
 
     auto move_forward_action = [](const input_trigger &t, void *data) {
-        auto app = (rdev_app_ctxt *)data;
-        auto cam_tbl = get_camera_tbl(&app->rgn.cdb);
-        auto cam = get_camera(cam_tbl, find_camera(*cam_tbl, app->cam_id));
-        f32 amnt = (t.ev->key.action - 1) * -2 + 1;
-        (cam->ptype != CAMERA_PROJ_TYPE_ORTHO) ? app->movement.y += amnt : app->movement.y -= amnt;
+        // auto app = (rdev_app_ctxt *)data;
+        // auto cam_tbl = get_camera_tbl(&app->rgn.cdb);
+        // auto cam = get_camera(cam_tbl, find_camera(*cam_tbl, app->cam_id));
+        // f32 amnt = (t.ev->key.action - 1) * -2 + 1;
+        // (cam->pi.ptype != CAMERA_PROJ_TYPE_ORTHO) ? app->movement.y += amnt : app->movement.y -= amnt;
     };
     auto move_back_action = [](const input_trigger &t, void *data) {
-        auto app = (rdev_app_ctxt *)data;
-        auto cam_tbl = get_camera_tbl(&app->rgn.cdb);
-        auto cam = get_camera(cam_tbl, find_camera(*cam_tbl, app->cam_id));
-        f32 amnt = (t.ev->key.action - 1) * -2 + 1;
-        (cam->ptype != CAMERA_PROJ_TYPE_ORTHO) ? app->movement.y -= amnt : app->movement.y += amnt;
+        // auto app = (rdev_app_ctxt *)data;
+        // auto cam_tbl = get_camera_tbl(&app->rgn.cdb);
+        // auto cam = get_camera(cam_tbl, find_camera(*cam_tbl, app->cam_id));
+        // f32 amnt = (t.ev->key.action - 1) * -2 + 1;
+        // (cam->pi.ptype != CAMERA_PROJ_TYPE_ORTHO) ? app->movement.y -= amnt : app->movement.y += amnt;
     };
     auto move_right_action = [](const input_trigger &t, void *data) {
-        auto app = (rdev_app_ctxt *)data;
-        app->movement.x += (t.ev->key.action - 1) * (-2) + 1;
+        // auto app = (rdev_app_ctxt *)data;
+        // app->movement.x += (t.ev->key.action - 1) * (-2) + 1;
     };
     auto move_left_action = [](const input_trigger &t, void *data) {
-        auto app = (rdev_app_ctxt *)data;
-        app->movement.x -= (t.ev->key.action - 1) * (-2) + 1;
+        // auto app = (rdev_app_ctxt *)data;
+        // app->movement.x -= (t.ev->key.action - 1) * (-2) + 1;
     };
 
     auto ortho_zoom_action = [](const input_trigger &t, void *data) {
-        auto app = (rdev_app_ctxt *)data;
-        auto cam_tbl = get_camera_tbl(&app->rgn.cdb);
-        idx_t cam_idx = find_camera(*cam_tbl, app->cam_id);
-        auto cam = get_camera(cam_tbl, cam_idx);
-        if (cam->ptype != CAMERA_PROJ_TYPE_ORTHO) return;
-        set_camera_fov(cam_tbl, cam_idx, cam->fov * (1.0f - t.ev->mwheel.delta.y * 0.1f));
+        // auto app = (rdev_app_ctxt *)data;
+        // auto cam_tbl = get_camera_tbl(&app->rgn.cdb);
+        // idx_t cam_idx = find_camera(*cam_tbl, app->cam_id);
+        // auto cam = get_camera(cam_tbl, cam_idx);
+        // if (cam->pi.ptype != CAMERA_PROJ_TYPE_ORTHO) return;
+        // set_camera_fov(cam_tbl, cam_idx, cam->pi.fov * (1.0f - t.ev->mwheel.delta.y * 0.1f));
     };
 
     set_input_trigger(&app->stack, "cam-turn", {cam_turn_func, app});
@@ -490,8 +484,8 @@ intern void create_materials(material_pool *mat_pool, technique *tech, texture_p
     app->maria_mat = maria_mat.item->id;
 }
 
-// Runs on the render thread. Reads live sim state through app, which is only safe because
-// LOCKSTEP has the sim blocked in submit_render_frame for the duration of this call.
+// Runs on the render thread. Builds only from the snapshots - the sim is running concurrently in
+// PIPELINED mode, so live sim state must not be read through app here.
 intern void rdev_build_manifest(rmanifest *m, const sim_snapshot &ss, const platform_snapshot &pf_ss, void *)
 {
     build_manifest(m, ss, pf_ss);
@@ -505,6 +499,24 @@ intern void rdev_apply_sim_snapshot(renderer *r, const sim_snapshot &ss, void *)
 intern void rdev_apply_platform_snapshot(renderer *r, const platform_snapshot &ss, void *)
 {
     apply_platform_snapshot(r, ss);
+}
+
+// Everything init_rdev creates before the renderer - also used by init_rdev to unwind on failure
+intern void terminate_rdev_scene(rdev_app_ctxt *app)
+{
+    teardown_editor_viewports(&app->editor_viewports);
+    terminate_render_draw_funcs(&app->rjob_cbs);
+
+    terminate_keymap(&app->global_km);
+    terminate_keymap(&app->movement_km);
+    terminate_keymap_stack(&app->stack);
+
+    remove_transform_tbl(&app->rgn.cdb);
+    remove_camera_tbl(&app->rgn.cdb);
+    remove_static_mesh_tbl(&app->rgn.cdb);
+    terminate_sim_region(&app->rgn);
+
+    terminate_asset_cache_default_types(&app->cg);
 }
 
 intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
@@ -552,7 +564,8 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     init_render_draw_funcs(&app->rjob_cbs, &ctxt->arenas.free_list);
 
     // Default viewports
-    setup_viewports(&app->viewports, &ctxt->arenas.free_list, app->cam_id);
+    setup_editor_viewports(&app->editor_viewports, &ctxt->arenas.free_list);
+    app->main_editor_vp = 0;
 
     // Init renderer
     renderer_cfg p{RNDR_CFG};
@@ -561,7 +574,10 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     p.pf_sw = &ctxt->sw;
     p.thread_idx = CURRENT_THREAD_MODE == RENDER_THREAD_MODE_INLINE ? PLATFORM_THREAD_IDX : RENDER_THREAD_IDX;
     p.ex_rndr_threads = 0;
-    if (!init_renderer(&app->rndr, p)) return false;
+    if (!init_renderer(&app->rndr, p)) {
+        terminate_rdev_scene(app);
+        return false;
+    }
 
     // Create our render blueprint
     auto rbp = build_and_compile_render_blueprint(&app->rndr);
@@ -591,7 +607,11 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     rt_cfg.apply_sim_ss_user = app;
     rt_cfg.apply_pf_ss = rdev_apply_platform_snapshot;
     rt_cfg.apply_pf_ss_user = app;
-    if (!init_render_thread(&app->rt, &ctxt->arenas.free_list, rt_cfg)) return false;
+    if (!init_render_thread(&app->rt, &ctxt->arenas.free_list, rt_cfg)) {
+        terminate_renderer(&app->rndr);
+        terminate_rdev_scene(app);
+        return false;
+    }
 
     return true;
 }
@@ -599,29 +619,21 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
 intern void simulate(platform_ctxt *ctxt, rdev_app_ctxt *app, f64 dt)
 {
     // Move the cam if needed
-    auto cam_tbl = get_camera_tbl(&app->rgn.cdb);
     auto tf_tbl = get_transform_tbl(&app->rgn.cdb);
-    auto cam = get_camera(cam_tbl, find_camera(*cam_tbl, app->cam_id));
-    if (app->movement != svec2{}) {
-        idx_t cam_tform_idx = find_transform(*tf_tbl, app->cam_id);
-        auto cam_tform = get_transform(tf_tbl, cam_tform_idx);
-        auto right = math::right_vec(cam_tform->local.orientation);
-        vec3 forward_or_up = cam->ptype == CAMERA_PROJ_TYPE_ORTHO ? math::up_vec(cam_tform->local.orientation)
-                                                                  : math::target_vec(cam_tform->local.orientation);
-        update_transform_pos(
-            tf_tbl, cam_tform_idx, cam_tform->local.pos + (right * app->movement.x + forward_or_up * app->movement.y) * (f32)dt * 10);
-    }
-    static double update_tm = 0.0;
-    static double render_tm = 0.0;
 
-    auto mat_cache = get_material_pool(&app->cg);
-    auto geom_cache = get_geometry_pool(&app->cg);
+    // if (app->movement != svec2{}) {
+    //     idx_t cam_tform_idx = find_transform(*tf_tbl, app->cam_id);
+    //     auto cam_tform = get_transform(tf_tbl, cam_tform_idx);
+    //     auto right = math::right_vec(cam_tform->local.orientation);
+    //     vec3 forward_or_up = cam->pi.ptype == CAMERA_PROJ_TYPE_ORTHO ? math::up_vec(cam_tform->local.orientation)
+    //                                                                  : math::target_vec(cam_tform->local.orientation);
+    //     update_transform_pos(
+    //         tf_tbl, cam_tform_idx, cam_tform->local.pos + (right * app->movement.x + forward_or_up * app->movement.y) * (f32)dt * 10);
+    // }
     for (sizet i = 0; i < tf_tbl->entries.size; ++i) {
         auto curtf = &tf_tbl->entries[i];
-        if (curtf->entity != app->cam_id) {
-            vec4 axis_angle{(i % 3 == 0) * 1.0f, (i % 3 == 2) * 1.0f, (i % 3 == 1) * 1.0f, (f32)dt};
-            update_transform_orientation(tf_tbl, (idx_t)i, curtf->local.orientation * math::orientation(axis_angle));
-        }
+        vec4 axis_angle{(i % 3 == 0) * 1.0f, (i % 3 == 2) * 1.0f, (i % 3 == 1) * 1.0f, (f32)dt};
+        update_transform_orientation(tf_tbl, (idx_t)i, curtf->local.rot * math::orientation(axis_angle));
     }
 }
 
@@ -700,8 +712,8 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
             .cg = &app->cg,
             .rjob_cbs = &app->rjob_cbs,
             .vps{
-                .items = app->viewports.data,
-                .count = app->viewports.size,
+                .items = app->scene_viewports.data,
+                .count = app->scene_viewports.size,
             },
             .rndr = &app->rndr,
         };
@@ -716,6 +728,12 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
         .dt = ctxt->sw.dt,
         .elapsed = elapsed,
         .window_pixel_size = get_window_pixel_size(ctxt->win_hndl),
+        .rjob_cbs = &app->rjob_cbs,
+        .vps{
+            .items = app->editor_viewports.data,
+            .count = app->editor_viewports.size,
+        },
+        .rndr = &app->rndr,
     };
     build_snapshot(pf_ss, pf_ssp);
     bool res = submit_platform_frame(&app->rt);
@@ -743,20 +761,7 @@ intern void terminate_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     // Join before tearing the renderer down - the render thread uses it until it exits.
     terminate_render_thread(&app->rt);
     terminate_renderer(&app->rndr);
-
-    teardown_viewports(&app->viewports);
-    terminate_render_draw_funcs(&app->rjob_cbs);
-
-    terminate_keymap(&app->global_km);
-    terminate_keymap(&app->movement_km);
-    terminate_keymap_stack(&app->stack);
-
-    remove_transform_tbl(&app->rgn.cdb);
-    remove_camera_tbl(&app->rgn.cdb);
-    remove_static_mesh_tbl(&app->rgn.cdb);
-    terminate_sim_region(&app->rgn);
-
-    terminate_asset_cache_default_types(&app->cg);
+    terminate_rdev_scene(app);
 }
 
 int main(int argc, char **argv)
@@ -776,13 +781,18 @@ int main(int argc, char **argv)
     if (result != err_code::PLATFORM_NO_ERROR) {
         return result;
     }
-    ctxt.running = init_rdev(&ctxt, &app);
-    if (!ctxt.running) elog("User init failed with code %d", result);
+    // On failure init_rdev has already torn down whatever it created
+    b8 init_ok = init_rdev(&ctxt, &app);
+    ctxt.running = init_ok;
+    if (init_ok) {
+        while (ctxt.running && run_frame(&ctxt, &app))
+            ;
+        terminate_rdev(&ctxt, &app);
+    }
+    else {
+        elog("rdev init failed");
+    }
 
-    while (ctxt.running && run_frame(&ctxt, &app))
-        ;
-
-    terminate_rdev(&ctxt, &app);
-
-    return terminate_platform(&ctxt);
+    result = terminate_platform(&ctxt);
+    return init_ok ? result : 1;
 }

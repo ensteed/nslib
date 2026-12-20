@@ -30,16 +30,29 @@ struct camera_cached_sim_matrices
     mat4 inv_proj_view;
 };
 
-struct camera
+struct camera_proj_info
 {
-    COMP(CAMERA)
     // Degrees for perspective. For ortho, world-space size (half-height or half-width depending on fov_type) — change this to zoom in/out.
     f32 fov;
     f32 aspect;
     vec2 near_far;
     camera_proj_type ptype{CAMERA_PROJ_TYPE_PERSPECTIVE};
     camera_fov_type fov_type{CAMERA_FOV_TYPE_VERTICAL};
+};
 
+pup_func(camera_proj_info)
+{
+    pup_member(fov);
+    pup_member(aspect);
+    pup_member(near_far);
+    pup_enum_member(camera_proj_type, u8, ptype);
+    pup_enum_member(camera_fov_type, u8, fov_type);
+}
+
+struct camera
+{
+    COMP(CAMERA)
+    camera_proj_info pi;
     // Cached - remade on update no need to serialize
     camera_cached_sim_matrices cached;
 };
@@ -47,11 +60,7 @@ struct camera
 pup_func(camera)
 {
     PUP_COMP_COMMON;
-    pup_member(fov);
-    pup_member(aspect);
-    pup_member(near_far);
-    pup_enum_member(camera_proj_type, u8, ptype);
-    pup_enum_member(camera_fov_type, u8, fov_type);
+    pup_member(pi);
 }
 
 COMP_TBL(camera, null_type, null_type);
@@ -60,6 +69,7 @@ COMP_EMPTY_INIT_TERM(camera);
 COMP_DEFAULT_COPY(camera);
 
 void update_projection_mats(camera_tbl *tbl);
+mat4 calculate_projection_mat(const camera_proj_info &cpi);
 
 void set_camera_fov(camera_tbl *tbl, idx_t cam, f32 fov, camera_fov_type ft = CAMERA_FOV_TYPE_VERTICAL);
 void set_camera_near_far(camera_tbl *tbl, idx_t cam, const vec2 &near_far);

@@ -55,7 +55,7 @@ void update_transform_orientation(transform_tbl *tbl, idx_t tform, const quat &q
 {
     auto tf = &tbl->entries[tform];
     mark_transform_dirty(tbl, tform);
-    tf->local.orientation = q;
+    tf->local.rot = q;
 }
 
 void update_transform_scale(transform_tbl *tbl, idx_t tform, const vec3 &s)

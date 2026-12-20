@@ -317,6 +317,7 @@ quaternion<T> orientation(const vector3<T> &to_vec, const vector3<T> &from_vec =
     normalize(&ret);
     return ret;
 }
+
 } // namespace math
 
 #if NOBLE_STEED_SIMD

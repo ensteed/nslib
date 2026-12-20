@@ -1793,6 +1793,11 @@ int vkr_init(const vkr_cfg *cfg, vkr_context *vk, const svec2 &initial_window_di
 
     int code = vkr_init_instance(vk, &vk->inst);
     if (code != err_code::VKR_NO_ERROR) {
+        // No instance to terminate yet - just give back the thread arenas (same order as vkr_terminate)
+        for (u8 t = vk->arenas.thread_count - 1; t < vk->arenas.thread_count; --t) {
+            terminate_arena(&vk->arenas.t_arenas[t].persistent_arena);
+            terminate_arena(&vk->arenas.t_arenas[t].command_arena);
+        }
         return code;
     }
 

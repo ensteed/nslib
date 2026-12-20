@@ -39,7 +39,7 @@ template<typename T>
 struct transform_trs_generic
 {
     vector3<T> pos;
-    quaternion<T> orientation;
+    quaternion<T> rot;
     vector3<T> scale{1};
 };
 
@@ -48,7 +48,7 @@ transform_trs_generic<T> interpolate_trs(const transform_trs_generic<T> &prev, c
 {
     return {
         .pos = math::lerp(prev.pos, current.pos, alpha),
-        .orientation = math::nlerp(prev.orientation, current.orientation, alpha),
+        .rot = math::nlerp(prev.rot, current.rot, alpha),
         .scale = math::lerp(prev.scale, current.scale, alpha),
     };
 }
@@ -56,15 +56,13 @@ transform_trs_generic<T> interpolate_trs(const transform_trs_generic<T> &prev, c
 template<typename T>
 transform_trs_generic<T> apply_trs(const transform_trs_generic<T> &lhs, const transform_trs_generic<T> &rhs)
 {
-    return {.pos = lhs.pos + lhs.orientation * (lhs.scale * rhs.pos),
-            .orientation = lhs.orientation * rhs.orientation,
-            .scale = lhs.scale * rhs.scale};
+    return {.pos = lhs.pos + lhs.rot * (lhs.scale * rhs.pos), .rot = lhs.rot * rhs.rot, .scale = lhs.scale * rhs.scale};
 }
 
 template<typename T>
-matrix4<T> build_mat4_from_trs(const transform_trs_generic<T> &trs)
+matrix4<T> model_from_trs(const transform_trs_generic<T> &trs)
 {
-    return math::model_tform(trs.pos, trs.orientation, trs.scale);
+    return math::model_tform(trs.pos, trs.rot, trs.scale);
 }
 
 using s8rect = rectangle<s8>;

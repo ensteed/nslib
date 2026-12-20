@@ -649,8 +649,78 @@ void prepare_for_snapshot(const snapshot_prep_params &p)
     prepare_components(p.rndr, p.cdb, p.confirmed_step);
 }
 
+intern void fill_viewport(viewport_ss_entry *dst, const renderer *rndr, mem_arena *arena, const render_job_cb_hmap &rjob_cbs, const viewport &src)
+{
+    // Setup user parameter that gets sent to the fill view ssbo block callback. It runs on the render thread, so we
+    // gotta allocate a chunk on the snapshot for it, copy in what the user data needs from the scene viewport
+    // ssbo_sim_user using the capture callback we gave to the renderer at init, then the renderer can have it.
+    dst->ssbo_user_data = capture_ssbo_user_data(arena, rndr->desc_info.view_ssbo, &src);
+
+    dst->vdata.layer_mask = src.layer_mask;
+    dst->vdata.scissor_size_mode = rect_size_mode::NORMALIZED;
+    dst->vdata.norm_scissor = src.scissor;
+    dst->vdata.vp_size_mode = rect_size_mode::NORMALIZED;
+    dst->vdata.vp = src.r;
+    dst->vdata.vp_depth_min_max = src.depth_mm;
+
+    // Render blueprint
+    dst->rbp = find_render_blueprint(*rndr, src.bp);
+    asrt_log_msg(is_valid(dst->rbp), "Could not find blueprint for id %s", ls(src.bp));
+
+    // Viewport passes
+    dst->passes.size = src.passes.size;
+    for (u32 src_pass_i = 0; src_pass_i < src.passes.size; ++src_pass_i) {
+        auto src_vp_pass = &src.passes[src_pass_i];
+        auto dst_vp_pass = &dst->passes[src_pass_i];
+
+        // Default to draw_geometry if no callback is provided for viewport, at least for now
+        auto entry = hmap_find(&rjob_cbs, src_vp_pass->draw_cb);
+        asrt_log_msg(entry || !is_valid(src_vp_pass->draw_cb), "Could not find draw cb %s", ls(src_vp_pass->draw_cb));
+
+        dst_vp_pass->draw_func = entry ? entry->val.render_func : draw_geometry;
+        dst_vp_pass->draw_func_userp = nullptr;
+        if (entry && entry->val.set_render_user_data) {
+            asrt(entry->val.get_render_user_data_size);
+            dst_vp_pass->draw_func_userp = mem_alloc(entry->val.get_render_user_data_size(entry->val.sim_user_data), arena);
+            entry->val.set_render_user_data(dst_vp_pass->draw_func_userp, entry->val.sim_user_data);
+        }
+
+        dst_vp_pass->rbpp = src_vp_pass->bp_pass;
+        dst_vp_pass->rndr_area = src_vp_pass->render_area;
+
+        // Same as we did for the viewport. Gotta allocate the user data and copy needed data into using callbacks
+        dst_vp_pass->ssbo_user_data = capture_ssbo_user_data(arena, rndr->desc_info.pass_ssbo, src_vp_pass);
+
+        dst_vp_pass->targets.size = src_vp_pass->targets.size;
+        for (u32 target_i = 0; target_i < src_vp_pass->targets.size; ++target_i) {
+            auto src_target = &src_vp_pass->targets[target_i];
+            auto dst_target = &dst_vp_pass->targets[target_i];
+            dst_target->type = src_target->type == VIEW_TARGET_TYPE_BUFFER ? mslot_target_type::BUFFER : mslot_target_type::TEXTURE;
+            if (src_target->type == VIEW_TARGET_TYPE_BUFFER) {
+                auto b_hndl = hmap_find(&rndr->pitems.rtargets.buffer_id_map, src_target->target_id);
+                asrt_log_msg(b_hndl, "Could not find target buffer %s", ls(src_target->target_id));
+                dst_target->b = b_hndl ? b_hndl->val : rbuffer_target_handle{};
+            }
+            else {
+                auto t_hndl = hmap_find(&rndr->pitems.rtargets.texture_id_map, src_target->target_id);
+                asrt_log_msg(t_hndl, "Could not find target texture %s", ls(src_target->target_id));
+                dst_target->t.hndl = t_hndl ? t_hndl->val : rtexture_target_handle{};
+                dst_target->t.clear_val.type = mpass_clear_value::COLOR_TYPE_FLOAT;
+                dst_target->t.clear_val.depth = src_target->clear_val.depth;
+                dst_target->t.clear_val.stencil = src_target->clear_val.stencil;
+                dst_target->t.clear_val.fc = src_target->clear_val.color;
+            }
+        }
+    }
+}
+
 void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
 {
+    asrt(ssp.cg);
+    asrt(ssp.rjob_cbs);
+    asrt(ssp.sr);
+    asrt(ssp.rndr);
+
     auto camt = get_camera_tbl(ssp.sr->cdb);
     auto tf_tbl = get_transform_tbl(ssp.sr->cdb);
     asrt(camt);
@@ -660,47 +730,16 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
     ss->step_anchor_ns = ssp.step_anchor_ns;
 
     // Viewports
-    // We allocate a block to fit the max amount of viewports we have in the build params, but only increase the size
-    // when we actually write all of the data. This is because of the skips on invalid cam or cam tf references. This
-    // can waste a bit of mem, but that's fine. We really shouldn't have invalid entries here in the regular case.
-    // Use calloc as a safety mechanism, especially to clear the static arrays.
-    ss->viewport_ss_count = 0;
-    ss->viewports = mem_calloc<viewport_ss_entry>(ssp.vps.count, &ss->arena);
+    ss->scene_vp_count = ssp.vps.count;
+    ss->scene_vps = mem_calloc<viewport_ss_entry>(ss->scene_vp_count, &ss->arena);
     for (u32 src_view_i = 0; src_view_i < ssp.vps.count; ++src_view_i) {
         auto cur_src_v = &ssp.vps.items[src_view_i];
-        auto cur_dst_v = &ss->viewports[ss->viewport_ss_count];
+        auto cur_dst_v = &ss->scene_vps[src_view_i];
         auto camtf_idx = find_transform(*tf_tbl, cur_src_v->camera);
         auto camc_idx = find_camera(*camt, cur_src_v->camera);
 
-        if (!is_valid(camtf_idx)) {
-            wlog("Skipping camera with entity id %u as it has no transform", cur_src_v->camera);
-            continue;
-        }
-        if (!is_valid(camc_idx)) {
-            wlog("Skipping camera with entity id %u as it has no camera component", cur_src_v->camera);
-            continue;
-        }
-
-        // Setup user parameter that gets sent to the fill view ssbo block callback. It runs on the render thread, so we
-        // gotta allocate a chunk on the snapshot for it, copy in what the user data needs from the scene viewport
-        // ssbo_sim_user using the capture callback we gave to the renderer at init, then the renderer can have it.
-        auto vssbo = &ssp.rndr->desc_info.view_ssbo;
-        cur_dst_v->ssbo_user_data = nullptr;
-        if (vssbo->capture_user_data_func && vssbo->user_data_sz > 0) {
-            cur_dst_v->ssbo_user_data = mem_alloc(vssbo->user_data_sz, &ss->arena);
-            vssbo->capture_user_data_func(cur_dst_v->ssbo_user_data, cur_src_v);
-        }
-
-        cur_dst_v->vdata.layer_mask = cur_src_v->layer_mask;
-        cur_dst_v->vdata.scissor_size_mode = rect_size_mode::NORMALIZED;
-        cur_dst_v->vdata.norm_scissor = cur_src_v->scissor;
-        cur_dst_v->vdata.vp_size_mode = rect_size_mode::NORMALIZED;
-        cur_dst_v->vdata.vp = cur_src_v->vp;
-        cur_dst_v->vdata.vp_depth_min_max = cur_src_v->depth_mm;
-
-        // Render blueprint
-        cur_dst_v->rbp = find_render_blueprint(*ssp.rndr, cur_src_v->bp);
-        asrt_log_msg(is_valid(cur_dst_v->rbp), "Could not find blueprint for id %s", ls(cur_src_v->bp));
+        asrt_log_msg(is_valid(camtf_idx), "Camera with entity id %u has no transform", cur_src_v->camera);
+        asrt_log_msg(is_valid(camc_idx), "Camera with entity id %u has no camera component", cur_src_v->camera);
 
         auto camtf = get_transform(*tf_tbl, camtf_idx);
         cur_dst_v->tf = camtf->rhndl;
@@ -708,58 +747,7 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
         auto camc = get_camera(*camt, camc_idx);
         cur_dst_v->proj = camc->cached.proj;
 
-        // Viewport passes
-        cur_dst_v->passes.size = cur_src_v->passes.size;
-        for (u32 src_pass_i = 0; src_pass_i < cur_src_v->passes.size; ++src_pass_i) {
-            auto src_vp_pass = &cur_src_v->passes[src_pass_i];
-            auto dst_vp_pass = &cur_dst_v->passes[src_pass_i];
-
-            // Default to draw_geometry if no callback is provided for viewport, at least for now
-            auto entry = hmap_find(ssp.rjob_cbs, src_vp_pass->draw_cb);
-            asrt_log_msg(entry || !is_valid(src_vp_pass->draw_cb), "Could not find draw cb %s", ls(src_vp_pass->draw_cb));
-
-            dst_vp_pass->draw_func = entry ? entry->val.render_func : draw_geometry;
-            dst_vp_pass->draw_func_userp = nullptr;
-            if (entry && entry->val.set_render_user_data) {
-                asrt(entry->val.get_render_user_data_size);
-                dst_vp_pass->draw_func_userp = mem_alloc(entry->val.get_render_user_data_size(entry->val.sim_user_data), &ss->arena);
-                entry->val.set_render_user_data(dst_vp_pass->draw_func_userp, entry->val.sim_user_data);
-            }
-
-            dst_vp_pass->rbpp = src_vp_pass->bp_pass;
-            dst_vp_pass->rndr_area = src_vp_pass->render_area;
-
-            // Same as we did for the viewport. Gotta allocate the user data and copy needed data into using callbacks
-            auto pssbo = &ssp.rndr->desc_info.pass_ssbo;
-            dst_vp_pass->ssbo_user_data = nullptr;
-            if (pssbo->user_data_sz > 0) {
-                asrt(pssbo->capture_user_data_func);
-                dst_vp_pass->ssbo_user_data = mem_alloc(pssbo->user_data_sz, &ss->arena);
-                pssbo->capture_user_data_func(dst_vp_pass->ssbo_user_data, src_vp_pass);
-            }
-
-            dst_vp_pass->targets.size = src_vp_pass->targets.size;
-            for (u32 target_i = 0; target_i < src_vp_pass->targets.size; ++target_i) {
-                auto src_target = &src_vp_pass->targets[target_i];
-                auto dst_target = &dst_vp_pass->targets[target_i];
-                dst_target->type = src_target->type == VIEW_TARGET_TYPE_BUFFER ? mslot_target_type::BUFFER : mslot_target_type::TEXTURE;
-                if (src_target->type == VIEW_TARGET_TYPE_BUFFER) {
-                    auto b_hndl = hmap_find(&ssp.rndr->pitems.rtargets.buffer_id_map, src_target->target_id);
-                    asrt_log_msg(b_hndl, "Could not find target buffer %s", ls(src_target->target_id));
-                    dst_target->b = b_hndl ? b_hndl->val : rbuffer_target_handle{};
-                }
-                else {
-                    auto t_hndl = hmap_find(&ssp.rndr->pitems.rtargets.texture_id_map, src_target->target_id);
-                    asrt_log_msg(t_hndl, "Could not find target texture %s", ls(src_target->target_id));
-                    dst_target->t.hndl = t_hndl ? t_hndl->val : rtexture_target_handle{};
-                    dst_target->t.clear_val.type = mpass_clear_value::COLOR_TYPE_FLOAT;
-                    dst_target->t.clear_val.depth = src_target->clear_val.depth;
-                    dst_target->t.clear_val.stencil = src_target->clear_val.stencil;
-                    dst_target->t.clear_val.fc = src_target->clear_val.color;
-                }
-            }
-        }
-        ++ss->viewport_ss_count;
+        fill_viewport(cur_dst_v, ssp.rndr, &ss->arena, *ssp.rjob_cbs, cur_src_v->vp);
     }
 
     // Transform updates
@@ -878,10 +866,24 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
 
 void build_snapshot(platform_snapshot *ss, const build_platform_snapshot_params &ssp)
 {
+    asrt(ssp.rjob_cbs);
+    asrt(ssp.rndr);
+
     ss->frame = ssp.frame;
     ss->dt = ssp.dt;
     ss->elapsed = ssp.elapsed;
     ss->window_pixel_size = ssp.window_pixel_size;
+
+    // Viewports
+    ss->editor_vp_count = ssp.vps.count;
+    ss->editor_vps = mem_calloc<viewport_ss_entry>(ss->editor_vp_count, &ss->arena);
+    for (u32 src_view_i = 0; src_view_i < ssp.vps.count; ++src_view_i) {
+        auto cur_src_v = &ssp.vps.items[src_view_i];
+        auto cur_dst_v = &ss->editor_vps[src_view_i];
+        cur_dst_v->proj = calculate_projection_mat(cur_src_v->cam.proj);
+        cur_dst_v->view = math::view_from_tr(cur_src_v->cam.pos, cur_src_v->cam.rot);
+        fill_viewport(cur_dst_v, ssp.rndr, &ss->arena, *ssp.rjob_cbs, cur_src_v->vp);
+    }
 }
 
 } // namespace nslib

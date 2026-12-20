@@ -232,7 +232,7 @@ struct mpass_params
         // Coordinates x,y and width/height of the render area in absolute pixels
         srect render_area;
     };
-    mpass_slot_assignment *assignments;
+    const mpass_slot_assignment *assignments;
     sizet assignment_count;
     const void *ssbo_user_data;
 };
@@ -280,7 +280,10 @@ struct mview
 {
     mview_meta vmeta;
     mat4 proj;
+    // View is taken from interpolated transform inverse
     rtransform_handle view_tf;
+    // If view_tf is invalid, this view is directly used
+    mat4 view;
     // SSBO user data
     const void *ssbo_user_data;
 };

@@ -2,6 +2,7 @@
 #include "render_defs.h"
 #include "math/primitives.h"
 #include "comps/comp_defs.h"
+#include "comps/camera.h"
 
 namespace nslib
 {
@@ -40,7 +41,7 @@ pup_func(view_target_assignment)
     pup_member(clear_val);
 }
 
-struct scene_viewport_pass
+struct viewport_pass
 {
     rid bp_pass;
     rid draw_cb; // optional; invalid = use the pass default
@@ -48,30 +49,56 @@ struct scene_viewport_pass
     static_array<view_target_assignment, MAX_BP_PASS_SLOT_COUNT> targets;
 };
 
-pup_func(scene_viewport_pass)
+pup_func(viewport_pass)
 {
     pup_member(bp_pass);
     pup_member(draw_cb);
     pup_member(targets);
 }
 
-struct scene_viewport
-{
+struct viewport {
     rid bp;
-    ent_id camera;
-    rect vp{0.0f, 0.0f, 1.0f, 1.0f};
+    rect r{0.0f, 0.0f, 1.0f, 1.0f};
     vec2 depth_mm{0.0f, 1.0f};
     rect scissor{0.0f, 0.0f, 1.0f, 1.0f};
     // This determines which static meshes are included in this viewport. A static mesh's "layers" bitfield must include
     // at least one bit that the viewport has set.
-    u32 layer_mask{0xFFFFFFFF}; 
-    static_array<scene_viewport_pass, MAX_VIEWPORT_PASS_COUNT> passes;
+    u32 layer_mask{0xFFFFFFFF};
+    static_array<viewport_pass, MAX_VIEWPORT_PASS_COUNT> passes;
+};
+
+pup_func(viewport) {
+    pup_member(bp);
+    pup_member(r);
+    pup_member(depth_mm);
+    pup_member(scissor);
+    pup_member(layer_mask);
+    pup_member(passes);
+}
+
+struct scene_viewport
+{
+    viewport vp;
+    ent_id camera;
 };
 
 pup_func(scene_viewport)
 {
-    pup_member(bp);
+    pup_member(vp);
     pup_member(camera);
-    pup_member(passes);
 }
+
+struct editor_camera
+{
+    vec3 pos;
+    quat rot;
+    camera_proj_info proj;
+};
+
+struct editor_viewport
+{
+    viewport vp;
+    editor_camera cam;
+};
+
 } // namespace nslib
