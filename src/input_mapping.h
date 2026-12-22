@@ -108,8 +108,8 @@ bool add_keymap_entry(input_keymap *km, input_kmcode kmcode, u16 keymods, u8 mbu
 // Find keymap entry by key and return it - return null if no match is found
 input_keymap_entry *find_keymap_entry(input_keymap *km, u32 id);
 const input_keymap_entry *find_keymap_entry(const input_keymap *km, u32 id);
-input_keymap_entry *find_first_keymap_entry(input_keymap *km, const char *trigger_name);
-const input_keymap_entry *find_first_keymap_entry(const input_keymap *km, const char *trigger_name);
+input_keymap_entry *find_first_keymap_entry(input_keymap *km, const rid &trigger_id);
+const input_keymap_entry *find_first_keymap_entry(const input_keymap *km, const rid &trigger_id);
 
 // Remove a keymap entry - returns true if removed
 bool remove_keymap_entry(input_keymap *km, u32 id);
@@ -140,11 +140,11 @@ void init_keymap_stack(input_keymap_stack *stack, mem_arena *arena);
 
 void terminate_keymap_stack(input_keymap_stack *stack);
 
-// Add a trigger func under key "name". If one exists return false, otherwise return true.
-bool add_input_trigger(input_keymap_stack *stack, const char *name, const input_trigger_cb &cb);
-// Set the trigger func at "name" overwriting it if it exists.
-void set_input_trigger(input_keymap_stack *stack, const char *name, const input_trigger_cb &cb);
-// Remove the trigger func entry under "name". Returns true if one was found/removed.
-bool remove_input_trigger(input_keymap_stack *stack, const char *name);
+// Add a trigger func under key trigger_id. If one exists return false, otherwise return true.
+bool add_input_trigger(input_keymap_stack *stack, const rid &trigger_id, const input_trigger_cb &cb);
+// Set the trigger func at trigger_id overwriting it if it exists.
+void set_input_trigger(input_keymap_stack *stack, const rid &trigger_id, const input_trigger_cb &cb);
+// Remove the trigger func entry under trigger_id. Returns true if one was found/removed.
+bool remove_input_trigger(input_keymap_stack *stack, const rid &trigger_id);
 
 } // namespace nslib

@@ -39,7 +39,7 @@ static void add_keymap_entry_with_trigger(input_keymap_stack *stack,
     input_trigger_cb cb{};
     cb.func = log_trigger;
     cb.user = (void *)map_name;
-    bool trig_added = add_input_trigger(stack, entry_name, cb);
+    bool trig_added = add_input_trigger(stack, entry.trigger_id, cb);
     asrt(trig_added);
 }
 

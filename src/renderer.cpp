@@ -934,14 +934,15 @@ intern constexpr s64 WINDOW_RESIZE_DEBOUNCE_NS = 50000000;
 
 intern bool window_resize_continue_check(renderer *rndr)
 {
+    // These stopwatch calls use live clock as they are before the frame lap_stopwatch. It's fine - they are not in
+    // the hot path.
     if (test_flags(rndr->flags, RENDERER_FLAG_WINDOW_RESIZED)) {
-        rndr->swapchain_resize_deadline = stopwatch_elapsed_dt(&rndr->sw) + WINDOW_RESIZE_DEBOUNCE_NS;
+        rndr->swapchain_resize_deadline = stopwatch_elapsed_ns(&rndr->sw) + WINDOW_RESIZE_DEBOUNCE_NS;
         unset_flags(rndr->flags, RENDERER_FLAG_WINDOW_RESIZED);
-        // Save ourselves a stopwatch_elapsed_dt call here.. yay im so awesome
         return false;
     }
     if (rndr->swapchain_resize_deadline > 0) {
-        if (stopwatch_elapsed_dt(&rndr->sw) < rndr->swapchain_resize_deadline) return false;
+        if (stopwatch_elapsed_ns(&rndr->sw) < rndr->swapchain_resize_deadline) return false;
         // If the window is minimized, don't render
         if (rndr->window_pixel_size.w == 0 || rndr->window_pixel_size.h == 0) return false;
         handle_window_resize(rndr);
@@ -1660,15 +1661,16 @@ u8 begin_render_frame(renderer *rndr)
     // well. It seems that on some platforms, if the result from above is out of date or suboptimal, the semaphore
     // associated with it will never get triggered. So if we were to continue and just resize at the end of frame it
     // wouldn't work because the queue submit would never fire as it depends on this image available semaphore.
-    // At least.. i think?
+    // We use live stopwatch elapsed here as we don't call lap_stopwatch until after these waiting calls to keep the
+    // render clock as close to possible as live
     if (vk_res == VK_ERROR_OUT_OF_DATE_KHR) {
-        rndr->swapchain_resize_deadline = stopwatch_elapsed_dt(&rndr->sw) + WINDOW_RESIZE_DEBOUNCE_NS;
+        rndr->swapchain_resize_deadline = stopwatch_elapsed_ns(&rndr->sw) + WINDOW_RESIZE_DEBOUNCE_NS;
         return INVALID_U8_IDX;
     }
     asrt(vk_res == VK_SUCCESS || vk_res == VK_SUBOPTIMAL_KHR);
 
     // Split now that we have no more early returns
-    stopwatch_split(&rndr->sw);
+    lap_stopwatch(&rndr->sw);
 
     // Reset command pool
     for (u32 ti = 0; ti < cur_fif->thread_pools.size; ++ti) {
@@ -1752,7 +1754,9 @@ bool end_render_frame(rmanifest *m)
     // This purely helps with smoothness - it works fine without recreating the swapchain here and instead doing it on
     // the next frame, but it seems to resize more smoothly doing it here
     if (vk_res == VK_ERROR_OUT_OF_DATE_KHR || vk_res == VK_SUBOPTIMAL_KHR) {
-        m->rndr->swapchain_resize_deadline = stopwatch_elapsed_dt(&m->rndr->sw) + WINDOW_RESIZE_DEBOUNCE_NS;
+        // Using live clock to match the other deadline calls. The early returns happen before lap_stopwatch so must
+        // use live elapsed.
+        m->rndr->swapchain_resize_deadline = stopwatch_elapsed_ns(&m->rndr->sw) + WINDOW_RESIZE_DEBOUNCE_NS;
         if (vk_res == VK_SUBOPTIMAL_KHR) {
             ++m->rndr->finished_frames;
         }

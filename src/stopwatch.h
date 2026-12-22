@@ -40,17 +40,21 @@ struct stopwatch
 {
     s32 ctype{};
 
-    // Most recent timepoint - set at restart and split
-    timepoint split;
+    // Start of the current lap - set at restart and lap
+    timepoint lap_start;
 
     // Time point at restart
     timepoint restart;
 
-    // Time, in ns, between current split point and previous split (updated with stopwatch_split)
+    // Time, in ns, between the last two laps (updated with lap_stopwatch)
     s64 dt_ns;
-
     // Same as dt_ns but in seconds
     f32 dt;
+
+    // Time, in ns, between the last lap and restart (updated with lap_stopwatch)
+    s64 elapsed_ns;
+    // Same as elapsed_ns but in seconds
+    f64 elapsed;
 };
 
 inline f64 nanos_to_sec(s64 ns) {
@@ -64,14 +68,14 @@ timepoint timepoint_diff(const timepoint *start, const timepoint *end);
 s64 timepoint_nsec(const timepoint *spec);
 
 // Restart the stopwatch setting all timepoints to current time
-void stopwatch_restart(stopwatch *sw);
+void restart_stopwatch(stopwatch *sw);
 
-// Update the split timepoint with current time, and dt_ns/dt with the elapsed time since the previous split
-void stopwatch_split(stopwatch *sw);
+// Start a new lap at the current time, updating dt_ns/dt with the length of the lap just finished and elapsed_ns/elapsed
+void lap_stopwatch(stopwatch *sw);
 
-// Return elapsed nanoseconds between now and last split
-s64 stopwatch_split_dt(const stopwatch *sw);
+// Return elapsed nanoseconds between now and the start of the current lap
+s64 stopwatch_lap_ns(const stopwatch *sw);
 
 // Return elapsed nanoseconds between now and last restart
-s64 stopwatch_elapsed_dt(const stopwatch *sw);
+s64 stopwatch_elapsed_ns(const stopwatch *sw);
 } // namespace nslib

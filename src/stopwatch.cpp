@@ -61,34 +61,38 @@ s64 timepoint_nsec(const timepoint *spec)
     return ret;
 }
 
-void stopwatch_restart(stopwatch *sw)
+void restart_stopwatch(stopwatch *sw)
 {
     sw->restart = clock_now(sw->ctype);
-    sw->split = sw->restart;
+    sw->lap_start = sw->restart;
     sw->dt_ns = 0;
 }
 
-void stopwatch_split(stopwatch *sw)
+void lap_stopwatch(stopwatch *sw)
 {
     timepoint cur = clock_now(sw->ctype);
-    timepoint split_dt = timepoint_diff(&sw->split, &cur);
-    sw->dt_ns = timepoint_nsec(&split_dt);
-    sw->dt = nanos_to_sec(sw->dt_ns);
-    sw->split = cur;
+    timepoint diff = timepoint_diff(&sw->lap_start, &cur);
+    timepoint elapsed_tp = timepoint_diff(&sw->restart, &cur);
+
+    sw->dt_ns = timepoint_nsec(&diff);
+    sw->elapsed_ns = timepoint_nsec(&elapsed_tp);
+    sw->dt = NSEC_TO_SEC(sw->dt_ns);
+    sw->elapsed = NSEC_TO_SEC(sw->elapsed_ns);
+    sw->lap_start = cur;
 }
 
-s64 stopwatch_split_dt(const stopwatch *sw)
+s64 stopwatch_lap_ns(const stopwatch *sw)
 {
     timepoint cur = clock_now(sw->ctype);
-    timepoint split_dt = timepoint_diff(&sw->split, &cur);
-    return timepoint_nsec(&split_dt);
+    timepoint diff = timepoint_diff(&sw->lap_start, &cur);
+    return timepoint_nsec(&diff);
 }
 
-s64 stopwatch_elapsed_dt(const stopwatch *sw)
+s64 stopwatch_elapsed_ns(const stopwatch *sw)
 {
     timepoint cur = clock_now(sw->ctype);
-    timepoint split_dt = timepoint_diff(&sw->restart, &cur);
-    return timepoint_nsec(&split_dt);
+    timepoint diff = timepoint_diff(&sw->restart, &cur);
+    return timepoint_nsec(&diff);
 }
 
 } // namespace nslib

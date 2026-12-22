@@ -124,14 +124,12 @@ const input_keymap_entry *find_keymap_entry(const input_keymap *km, u32 id)
     return nullptr;
 }
 
-input_keymap_entry *find_first_keymap_entry(input_keymap *km, const char *trigger_name)
+input_keymap_entry *find_first_keymap_entry(input_keymap *km, const rid &trigger_id)
 {
-    asrt(trigger_name);
     asrt(km);
-    rid nm_id = make_rid(trigger_name);
     auto iter = hmap_begin(&km->hm);
     while (iter) {
-        if (iter->val.trigger_id == nm_id) {
+        if (iter->val.trigger_id == trigger_id) {
             return &iter->val;
         }
         iter = hmap_next(&km->hm, iter);
@@ -139,15 +137,12 @@ input_keymap_entry *find_first_keymap_entry(input_keymap *km, const char *trigge
     return nullptr;
 }
 
-const input_keymap_entry *find_first_keymap_entry(const input_keymap *km, const char *trigger_name)
+const input_keymap_entry *find_first_keymap_entry(const input_keymap *km, const rid &trigger_id)
 {
-    asrt(trigger_name);
     asrt(km);
-    rid nm_id = make_rid(trigger_name);
-
     auto iter = hmap_begin(&km->hm);
     while (iter) {
-        if (iter->val.trigger_id == nm_id) {
+        if (iter->val.trigger_id == trigger_id) {
             return &iter->val;
         }
         iter = hmap_next(&km->hm, iter);
@@ -279,30 +274,22 @@ void map_input_frame(input_keymap_stack *stack, const platform_frame_event_queue
     }
 }
 
-bool add_input_trigger(input_keymap_stack *stack, const char *name, const input_trigger_cb &cb)
+bool add_input_trigger(input_keymap_stack *stack, const rid &trigger_id, const input_trigger_cb &cb)
 {
     asrt(stack);
-    if (!name) {
-        wlog("Cannot add trigger func under empty name");
-        return false;
-    }
-    auto ins = hmap_insert(&stack->trigger_funcs, make_rid(name), cb);
+    auto ins = hmap_insert(&stack->trigger_funcs, trigger_id, cb);
     return ins;
 }
 
-void set_input_trigger(input_keymap_stack *stack, const char *name, const input_trigger_cb &cb)
+void set_input_trigger(input_keymap_stack *stack, const rid &trigger_id, const input_trigger_cb &cb)
 {
     asrt(stack);
-    if (!name) {
-        wlog("Cannot add trigger func under empty name");
-        return;
-    }
-    hmap_set(&stack->trigger_funcs, make_rid(name), cb);
+    hmap_set(&stack->trigger_funcs, trigger_id, cb);
 }
 
-bool remove_input_trigger(input_keymap_stack *stack, const char *name)
+bool remove_input_trigger(input_keymap_stack *stack, const rid &trigger_id)
 {
-    return hmap_remove(&stack->trigger_funcs, make_rid(name));
+    return hmap_remove(&stack->trigger_funcs, trigger_id);
 }
 
 } // namespace nslib

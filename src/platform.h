@@ -186,7 +186,7 @@ pup_func(platform_mwheel_event)
 struct platform_input_event
 {
     platform_input_event_type type{EVENT_TYPE_INPUT_INVALID};
-    u64 timestamp;
+    s64 timestamp;
     u32 win_id;
     u16 kmcode;
     u16 keymods;
@@ -291,9 +291,7 @@ struct platform_sdl_event_hook
 struct platform_frame_event_queue
 {
     bool window_pixel_change{false};
-    // Cleared by the sim loop with clear_input_events
     static_array<platform_input_event, 1024> input_events{};
-    // Cleared by the outer frame loop with clear_window_events
     static_array<platform_window_event, 128> window_events{};
     platform_sdl_event_hook sdl_hook{};
 };

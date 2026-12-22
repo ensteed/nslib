@@ -157,6 +157,12 @@ struct edit_camera_controller
     f32 speed{4.0f};
 };
 
+struct input_map {
+    //platform_frame_event_queue * evq;
+    array<input_keymap> kmaps;
+    input_keymap_stack stack;
+};
+
 struct rdev_app_ctxt
 {
     renderer rndr;
@@ -176,9 +182,9 @@ struct rdev_app_ctxt
     rid daniel_mat;
     rid maria_mat;
 
-    input_keymap movement_km;
-    input_keymap global_km;
-    input_keymap_stack stack;
+    platform_frame_event_queue sim_evs;
+    input_map sim;
+    input_map editor;
 
     u32 main_geom_stream_gp;
 
@@ -249,16 +255,24 @@ intern void teardown_editor_viewports(array<editor_viewport> *vps)
     arr_terminate(vps);
 }
 
-intern void setup_camera_controller(platform_ctxt *ctxt, rdev_app_ctxt *app)
+intern void setup_editor_input(rdev_app_ctxt *app) {//, platform_ctxt *ctxt) {
+    //app->editor.evq = &ctxt->feventq;
+    
+}
+
+intern void setup_sim_input(rdev_app_ctxt *app) {
+    //app->sim.evq = &app->sim_evs;
+    
+}
+
+intern void setup_editor_camera_controller(rdev_app_ctxt *app)
 {
     // Add our input trigger functions
     auto cam_turn_func = [](const input_trigger &t, void *data) {
         auto app = (rdev_app_ctxt *)data;
         auto cc = &app->cc;
         auto cam = &app->editor_viewports[app->main_editor_vp].cam;
-
         auto delta = t.ev->mmotion.norm_delta;
-
         cc->yaw += delta.x * cc->speed;
         cc->pitch = math::clamp(cc->pitch - delta.y * cc->speed, -cc->pitch_limit, cc->pitch_limit);
     };
@@ -290,12 +304,21 @@ intern void setup_camera_controller(platform_ctxt *ctxt, rdev_app_ctxt *app)
         cam->proj.fov *= (1.0f - t.ev->mwheel.delta.y * 0.1f);
     };
 
-    set_input_trigger(&app->stack, "cam-turn", {cam_turn_func, app});
-    set_input_trigger(&app->stack, "move-forward", {move_forward_action, app});
-    set_input_trigger(&app->stack, "move-back", {move_back_action, app});
-    set_input_trigger(&app->stack, "move-right", {move_right_action, app});
-    set_input_trigger(&app->stack, "move-left", {move_left_action, app});
-    set_input_trigger(&app->stack, "ortho-zoom", {ortho_zoom_action, app});
+    static const rid cam_turn_id = make_rid("cam-turn");
+    static const rid move_forward_id = make_rid("move-forward");
+    static const rid move_back_id = make_rid("move-back");
+    static const rid move_right_id = make_rid("move-right");
+    static const rid move_left_id = make_rid("move-left");
+    static const rid ortho_zoom_id = make_rid("ortho-zoom");
+    
+    set_input_trigger(&app->editor.stack, cam_turn_id, {cam_turn_func, app});
+    set_input_trigger(&app->editor.stack, move_forward_id, {move_forward_action, app});
+    set_input_trigger(&app->editor.stack, move_back_id, {move_back_action, app});
+    set_input_trigger(&app->editor.stack, move_right_id, {move_right_action, app});
+    set_input_trigger(&app->editor.stack, move_left_id, {move_left_action, app});
+    set_input_trigger(&app->editor.stack, ortho_zoom_id, {ortho_zoom_action, app});
+
+    arr_push_back(&app->editor.kmaps, {});
 
     set_keymap_entry(&app->global_km, KMCODE_MMOTION, 0, MBUTTON_MASK_MIDDLE, {make_rid("cam-turn")});
     set_keymap_entry(&app->global_km, KMCODE_MWHEEL, 0, 0, {make_rid("ortho-zoom")});
@@ -304,9 +327,9 @@ intern void setup_camera_controller(platform_ctxt *ctxt, rdev_app_ctxt *app)
     set_keymap_entry(&app->movement_km, KMCODE_KEY_D, 0, 0, {make_rid("move-right"), INPUT_ACTION_PRESS | INPUT_ACTION_RELEASE});
     set_keymap_entry(&app->movement_km, KMCODE_KEY_A, 0, 0, {make_rid("move-left"), INPUT_ACTION_PRESS | INPUT_ACTION_RELEASE});
 
-    // Make our movement keymap not care about any modifiers at all - we always move no matter what
-    app->movement_km.kmod_mask = KEYMOD_NONE;
-    app->movement_km.mbutton_mask = MBUTTON_MASK_NONE;
+    // // Make our movement keymap not care about any modifiers at all - we always move no matter what
+    // app->movement_km.kmod_mask = KEYMOD_NONE;
+    // app->movement_km.mbutton_mask = MBUTTON_MASK_NONE;
 }
 
 intern void create_entity_grid(sim_region *region, const geometry &cube_geom, const geometry &rect_geom, rdev_app_ctxt *app)
@@ -498,9 +521,9 @@ intern void terminate_rdev_scene(rdev_app_ctxt *app)
     teardown_editor_viewports(&app->editor_viewports);
     terminate_render_draw_funcs(&app->rjob_cbs);
 
-    terminate_keymap(&app->global_km);
-    terminate_keymap(&app->movement_km);
-    terminate_keymap_stack(&app->stack);
+    // terminate_keymap(&app->global_km);
+    // terminate_keymap(&app->movement_km);
+    // terminate_keymap_stack(&app->stack);
 
     remove_transform_tbl(&app->rgn.cdb);
     remove_camera_tbl(&app->rgn.cdb);
@@ -542,14 +565,14 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     create_entity_grid(&app->rgn, *cube, *rect, app);
 
     // Create input map
-    init_keymap_stack(&app->stack, &ctxt->arenas.free_list);
-    init_keymap(&app->movement_km, "movement", &ctxt->arenas.free_list);
-    init_keymap(&app->global_km, "global", &ctxt->arenas.free_list);
-    push_keymap(&app->stack, &app->movement_km);
-    push_keymap(&app->stack, &app->global_km);
+    // init_keymap_stack(&app->stack, &ctxt->arenas.free_list);
+    // init_keymap(&app->movement_km, "movement", &ctxt->arenas.free_list);
+    // init_keymap(&app->global_km, "global", &ctxt->arenas.free_list);
+    // push_keymap(&app->stack, &app->movement_km);
+    // push_keymap(&app->stack, &app->global_km);
 
     // Create and setup input for camera
-    setup_camera_controller(ctxt, app);
+    //setup_editor_camera_controller(ctxt, app);
 
     // Default draw functions
     init_render_draw_funcs(&app->rjob_cbs, &ctxt->arenas.free_list);
@@ -611,16 +634,6 @@ intern void simulate(platform_ctxt *ctxt, rdev_app_ctxt *app, f64 dt)
 {
     // Move the cam if needed
     auto tf_tbl = get_transform_tbl(&app->rgn.cdb);
-
-    // if (app->movement != svec2{}) {
-    //     idx_t cam_tform_idx = find_transform(*tf_tbl, app->cam_id);
-    //     auto cam_tform = get_transform(tf_tbl, cam_tform_idx);
-    //     auto right = math::right_vec(cam_tform->local.orientation);
-    //     vec3 forward_or_up = cam->pi.ptype == CAMERA_PROJ_TYPE_ORTHO ? math::up_vec(cam_tform->local.orientation)
-    //                                                                  : math::target_vec(cam_tform->local.orientation);
-    //     update_transform_pos(
-    //         tf_tbl, cam_tform_idx, cam_tform->local.pos + (right * app->movement.x + forward_or_up * app->movement.y) * (f32)dt * 10);
-    // }
     for (sizet i = 0; i < tf_tbl->entries.size; ++i) {
         auto curtf = &tf_tbl->entries[i];
         vec4 axis_angle{(i % 3 == 0) * 1.0f, (i % 3 == 2) * 1.0f, (i % 3 == 1) * 1.0f, (f32)dt};
@@ -655,11 +668,11 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
     auto mats = get_material_pool(&app->cg);
     begin_platform_frame(ctxt);
 
+    // Create a set of events for the sim to process
+
     // Get the minimum between actual dt since last frame, and a maximum frame catchup amount to prevent spinning of
     // death
     s64 frame_dt_ns = math::min(ctxt->sw.dt_ns, MAX_CATCHUP_NS);
-    f64 elapsed = NSEC_TO_SEC(stopwatch_elapsed_dt(&ctxt->sw));
-
     app->accum_ns += frame_dt_ns;
 
     // Advance the step anchor by any skipped amount..
@@ -676,7 +689,7 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
     // map calls in any catchup steps are no-ops.
     bool sim_at_least_one_frame = false;
     while (app->accum_ns >= FIXED_STEP_NS) {
-        map_input_frame(&app->stack, &ctxt->feventq);
+        map_input_frame(&app->sim.stack, &ctxt->feventq);
         simulate(ctxt, app, FIXED_DT);
 
         update_world_transforms(tf_tbl);
@@ -730,7 +743,7 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
     build_platform_snapshot_params pf_ssp{
         .frame = ctxt->finished_frames, // finished frames is also the frame index because we increment in end_platform_frame
         .dt = ctxt->sw.dt,
-        .elapsed = elapsed,
+        .elapsed = ctxt->sw.elapsed,
         .window_pixel_size = get_window_pixel_size(ctxt->win_hndl),
         .rjob_cbs = &app->rjob_cbs,
         .vps{

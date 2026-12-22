@@ -274,10 +274,10 @@ intern u16 map_sdl_mouse_state(SDL_MouseButtonFlags mods)
     return (u16)mods;
 }
 
-intern void handle_sdl_key_event(platform_ctxt *ctxt, platform_input_event *event, const SDL_KeyboardEvent &ev)
+intern void handle_sdl_key_event(platform_ctxt *ctxt, platform_input_event *event, const SDL_KeyboardEvent &ev, s64 ts_conversion_factor)
 {
     event->type = EVENT_TYPE_INPUT_KEY;
-    event->timestamp = ev.timestamp;
+    event->timestamp = ev.timestamp + ts_conversion_factor;
     event->win_id = ev.windowID;
     event->kmcode = map_sdl_key(ev.key);
     event->keymods = map_sdl_mods(ev.mod);
@@ -289,10 +289,10 @@ intern void handle_sdl_key_event(platform_ctxt *ctxt, platform_input_event *even
     event->key.keyboard_id = ev.which;
 }
 
-intern void handle_sdl_mbutton_event(platform_ctxt *ctxt, platform_input_event *event, const SDL_MouseButtonEvent &ev)
+intern void handle_sdl_mbutton_event(platform_ctxt *ctxt, platform_input_event *event, const SDL_MouseButtonEvent &ev, s64 ts_conversion_factor)
 {
     event->type = EVENT_TYPE_INPUT_MBUTTON;
-    event->timestamp = ev.timestamp;
+    event->timestamp = ev.timestamp + ts_conversion_factor;
     event->win_id = ev.windowID;
     event->kmcode = map_sdl_mbutton(ev.button);
     event->keymods = map_sdl_mods(SDL_GetModState());
@@ -305,10 +305,10 @@ intern void handle_sdl_mbutton_event(platform_ctxt *ctxt, platform_input_event *
     event->mbutton.mouse_id = ev.which;
 }
 
-intern void handle_sdl_mmotion_event(platform_ctxt *ctxt, platform_input_event *event, const SDL_MouseMotionEvent &ev)
+intern void handle_sdl_mmotion_event(platform_ctxt *ctxt, platform_input_event *event, const SDL_MouseMotionEvent &ev, s64 ts_conversion_factor)
 {
     event->type = EVENT_TYPE_INPUT_MMOTION;
-    event->timestamp = ev.timestamp;
+    event->timestamp = ev.timestamp + ts_conversion_factor;
     event->win_id = ev.windowID;
     event->kmcode = KMCODE_MMOTION;
     event->keymods = map_sdl_mods(SDL_GetModState());
@@ -323,10 +323,10 @@ intern void handle_sdl_mmotion_event(platform_ctxt *ctxt, platform_input_event *
     event->mmotion.mouse_id = ev.which;
 }
 
-intern void handle_sdl_mwheel_event(platform_ctxt *ctxt, platform_input_event *event, const SDL_MouseWheelEvent &ev)
+intern void handle_sdl_mwheel_event(platform_ctxt *ctxt, platform_input_event *event, const SDL_MouseWheelEvent &ev, s64 ts_conversion_factor)
 {
     event->type = EVENT_TYPE_INPUT_MWHEEL;
-    event->timestamp = ev.timestamp;
+    event->timestamp = ev.timestamp + ts_conversion_factor;
     event->win_id = ev.windowID;
     event->kmcode = KMCODE_MWHEEL;
     event->keymods = map_sdl_mods(SDL_GetModState());
@@ -344,10 +344,11 @@ intern void handle_sdl_window_geom_with_prev(platform_ctxt *ctxt,
                                              platform_window_event *event,
                                              const svec2 &prev,
                                              platform_window_event_type et,
-                                             const SDL_WindowEvent &ev)
+                                             const SDL_WindowEvent &ev,
+                                             s64 ts_conversion_factor)
 {
     event->type = et;
-    event->timestamp = ev.timestamp;
+    event->timestamp = ev.timestamp + ts_conversion_factor;
     event->win_id = ev.windowID;
     event->data = {prev, {ev.data1, ev.data2}};
 }
@@ -356,10 +357,11 @@ intern void handle_sdl_window_event(platform_ctxt *ctxt,
                                     platform_window_event *event,
                                     int data,
                                     platform_window_event_type et,
-                                    const SDL_WindowEvent &ev)
+                                    const SDL_WindowEvent &ev,
+                                    s64 ts_conversion_factor)
 {
     event->type = et;
-    event->timestamp = ev.timestamp;
+    event->timestamp = ev.timestamp + ts_conversion_factor;
     event->win_id = ev.windowID;
     event->idata = data;
 }
@@ -448,7 +450,7 @@ int init_platform(const platform_init_info *settings, platform_ctxt *ctxt)
     // Seed random number generator
     srand((u32)time(NULL));
 
-    stopwatch_restart(&ctxt->sw);
+    restart_stopwatch(&ctxt->sw);
     ctxt->running = true;
     return err_code::PLATFORM_NO_ERROR;
 }
@@ -545,8 +547,36 @@ void clear_window_events(platform_ctxt *pf)
     pf->feventq.window_pixel_change = false;
 }
 
+intern s64 get_sdl_timestamp_conversion_factor(platform_ctxt *pf)
+{
+    // We convert all event timestamps from SDL domain to our domain.. we subtract out the sdl base which leaves a delta
+    // ns, then we add that delta ns to our base
+    // wt(x) stands for wall time
+    // wt(sdl_event) = wt(sdl_base_ts) + sdl_event_ns
+    // wt(sdl_event) = wt(pf_base_ts) + pf_event_ns
+    // wt(sdl_base_ts) + sdl_event_ns = wt(pf_base_ts) + pf_event_ns
+    // pf_event_ns = sdl_event_ns + wt(sdl_base_ts) - wt(pf_base_ts)
+
+    // SO our conversion factor
+    // conversion_factor = wt(sdl_base_ts) - wt(pf_base_ts)
+    // and then pf_event_ns = sdl_event_ns + conversion_factor
+
+    // To calculate that - as we have no way to get SDL base, we can just use SDLGetTickNS
+    // wt(sdl_now) = wt(pf_now)
+    // wt(sdl_now) = wt(sdl_base_ts) + sdl_now_ns (sdl_now_ns is SDL_GetTicksNS)
+    // wt(pf_now) = wt(pf_base_ts) + pf_now_ns (pf_now_ns is stopwatch_elapsed_ns)
+    // wt(sdl_base_ts) + sdl_now_ns = wt(pf_base_ts) + pf_now_ns
+    // wt(sdl_base_ts) - wt(pf_base_ts) = pf_now_ns - sdl_now_ns
+
+    // We use the live elapsed from platform just for highest accuracy as possible. The cost is one extra time call per
+    // frame - which is basically nothing.
+    return stopwatch_elapsed_ns(&pf->sw) - SDL_GetTicksNS();
+}
+
 void poll_platform_events(platform_ctxt *pf)
 {
+    s64 ts_conversion_factor = get_sdl_timestamp_conversion_factor(pf);
+
     // Get prev sz and pos for any window resize/move events
     svec2 prev_win_sz_screen_coords = get_window_size(pf->win_hndl);
     svec2 prev_win_sz_pixels = get_window_pixel_size(pf->win_hndl);
@@ -717,10 +747,10 @@ bool window_resized_this_frame(void *win_hndl)
 
 void begin_platform_frame(platform_ctxt *ctxt)
 {
+    lap_stopwatch(&ctxt->sw);
     if (ctxt->win_hndl) {
         poll_platform_events(ctxt);
     }
-    stopwatch_split(&ctxt->sw);
     reset_arena(&ctxt->arenas.scratch_flinear);
 #ifdef USE_IMGUI
     ImGui_ImplSDL3_NewFrame();
@@ -730,7 +760,7 @@ void begin_platform_frame(platform_ctxt *ctxt)
 
 void end_platform_frame(platform_ctxt *ctxt, s64 max_frame_ns)
 {
-    s64 remaining = max_frame_ns - stopwatch_split_dt(&ctxt->sw);
+    s64 remaining = max_frame_ns - stopwatch_lap_ns(&ctxt->sw);
     if (remaining > 0) {
         if (ctxt->win_hndl) {
             SDL_WaitEventTimeout(nullptr, (s32)(remaining / 1000000));
