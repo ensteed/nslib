@@ -10,6 +10,8 @@ namespace nslib
 {
 
 constexpr u8 PLATFORM_THREAD_IDX = 0;
+constexpr u32 PLATFORM_MAX_INPUT_EVENT_COUNT = 1024;
+constexpr u32 PLATFORM_MAX_WINDOW_EVENT_COUNT = 128;
 
 namespace err_code
 {
@@ -193,7 +195,7 @@ struct platform_input_event
     u8 mbutton_mask;
     union
     {
-        platform_key_event key;
+        platform_key_event key{};
         platform_mbutton_event mbutton;
         platform_mwheel_event mwheel;
         platform_mmotion_event mmotion;
@@ -290,9 +292,8 @@ struct platform_sdl_event_hook
 
 struct platform_frame_event_queue
 {
-    bool window_pixel_change{false};
-    static_array<platform_input_event, 1024> input_events{};
-    static_array<platform_window_event, 128> window_events{};
+    static_array<platform_input_event, PLATFORM_MAX_INPUT_EVENT_COUNT> input_events{};
+    static_array<platform_window_event, PLATFORM_MAX_WINDOW_EVENT_COUNT> window_events{};
     platform_sdl_event_hook sdl_hook{};
 };
 
@@ -403,14 +404,14 @@ bool frame_has_event_type(platform_input_event_type type, const platform_frame_e
 bool frame_has_event_type(platform_window_event_type type, const platform_frame_event_queue *fevents);
 void poll_platform_events(platform_ctxt *pf);
 
-// Clear the input events - this should be done by whoever consumes them (the sim loop)
-void clear_input_events(platform_ctxt *pf);
+// Clear the input events
+void clear_input_event_queue(platform_ctxt *pf);
 
-// Clear the window events and the window_pixel_change flag - this should be done by whoever consumes
-// them (the outer frame loop)
-void clear_window_events(platform_ctxt *pf);
+// Clear the window events
+void clear_window_event_queue(platform_ctxt *pf);
 
-bool window_resized_this_frame(void *win_hndl);
+// Call both of the above functions - called in end_platform_frame
+void clear_event_queues(platform_ctxt *pf);
 
 const char *get_path_basename(const char *path);
 

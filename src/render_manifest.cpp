@@ -284,7 +284,8 @@ rmanifest *create_manifest(const create_rmanifest_params &p)
     m->rndr = p.rndr;
     m->fif = p.fif;
     m->sim_step = p.sim_step;
-    m->sim_dt_ns = p.sim_dt_ns;
+    m->sim_fixed_dt_ns = p.sim_fixed_dt_ns;
+    m->sim_real_dt_ns = p.sim_real_dt_ns;
     m->sim_step_anchor_ns = p.sim_step_anchor_ns;
     m->ssbo_user_data = p.ssbo_user_data;
     arr_init(&m->jobs, &p.rndr->manifest_flinear, m->rndr->mmax.render_jobs);
@@ -790,9 +791,9 @@ intern void update_transform_bitset(array<u64> *bitset,
 intern void update_ssbo_blocks(rmanifest *m)
 {
     // Update frame SSBO data
-    s64 sim_elapsed_ns = m->sim_step * m->sim_dt_ns;
+    s64 sim_elapsed_ns = m->sim_step * m->sim_fixed_dt_ns;
     per_frame_render_data fd{.sim_elapsed = NSEC_TO_SEC(sim_elapsed_ns),
-                             .sim_dt = (f32)NSEC_TO_SEC(m->sim_dt_ns),
+                             .sim_dt = (f32)NSEC_TO_SEC(m->sim_fixed_dt_ns),
                              .sim_frame_count = m->sim_step + 1,
                              .render_elapsed = m->rndr->sw.elapsed,
                              .render_dt = m->rndr->sw.dt,
@@ -801,7 +802,7 @@ intern void update_ssbo_blocks(rmanifest *m)
     auto ssbo_block = get_ssbo_item_block(0, m->fif, frame_ubo->d);
     asrt(frame_ubo->fill_block_func);
     frame_ubo->fill_block_func(ssbo_block, fd, m->ssbo_user_data);
-    f32 alpha = math::clamp((f64)(m->rndr->sw.elapsed_ns - m->sim_step_anchor_ns) / (f64)m->sim_dt_ns, 0.0, 1.0);
+    f32 alpha = math::clamp((f64)(m->rndr->sw.elapsed_ns - m->sim_step_anchor_ns) / (f64)m->sim_real_dt_ns, 0.0, 1.0);
 
     // Transform blocks - settle first then dirty
     auto tssbo = &m->rndr->desc_info.transform_ssbo;

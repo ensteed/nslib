@@ -338,7 +338,9 @@ struct rmanifest
     renderer *rndr;
     u8 fif;
     u32 sim_step;
-    s64 sim_dt_ns;
+    s64 sim_fixed_dt_ns;
+    // Used for interpolation
+    s64 sim_real_dt_ns;
     s64 sim_step_anchor_ns;
     // SSBO (for frame) user data
     const void *ssbo_user_data;
@@ -358,7 +360,9 @@ struct create_rmanifest_params
     // Which sim step are we rendering
     u32 sim_step;
     // How many ns does this step simulate (should be the sim fixed step)
-    s64 sim_dt_ns;
+    s64 sim_fixed_dt_ns;
+    // How many real time ns does this step cover (for 1.0 time scale this is same as fixed step)
+    s64 sim_real_dt_ns;
     // Step anchor ns what we should use to interpolate - includes any skipped frame ns to keep sim in sync with render
     // wall clock
     s64 sim_step_anchor_ns;

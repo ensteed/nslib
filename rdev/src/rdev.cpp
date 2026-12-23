@@ -39,11 +39,11 @@ intern constexpr const char *DIFFUSE_TECH = "fwd-diffuse";
 constexpr u8 RENDER_THREAD_IDX = 1;
 constexpr render_thread_mode CURRENT_THREAD_MODE = nslib::RENDER_THREAD_MODE_INLINE;
 
-constexpr f64 MAX_CATCHUP_FRAMES = 4;
+constexpr u8 MAX_CATCHUP_FRAMES = 4;
 constexpr s64 REFRESH_60HZ = 16666667;
-constexpr s64 FIXED_STEP_NS = 16666667;
+constexpr s64 FIXED_STEP_NS = 166666670;
 constexpr f64 FIXED_DT = NSEC_TO_SEC(FIXED_STEP_NS); // only for simulate()
-constexpr s64 MAX_CATCHUP_NS = FIXED_STEP_NS * MAX_CATCHUP_FRAMES;
+constexpr f32 MIN_TIME_SCALE = 0.01f;
 
 // Default texture pool configs
 const rtexture_pool_cfg TPOOL_CFGS[] = {
@@ -157,10 +157,18 @@ struct edit_camera_controller
     f32 speed{4.0f};
 };
 
-struct input_map {
-    //platform_frame_event_queue * evq;
-    array<input_keymap> kmaps;
+struct editor_input
+{
+    input_keymap global;
+    input_keymap camera_movement;
     input_keymap_stack stack;
+};
+
+struct sim_input
+{
+    input_keymap global;
+    input_keymap_stack stack;
+    static_array<platform_input_event, PLATFORM_MAX_INPUT_EVENT_COUNT> input_events;
 };
 
 struct rdev_app_ctxt
@@ -182,9 +190,9 @@ struct rdev_app_ctxt
     rid daniel_mat;
     rid maria_mat;
 
-    platform_frame_event_queue sim_evs;
-    input_map sim;
-    input_map editor;
+    sim_input sinput;
+    editor_input einput;
+    f64 sim_time_scale{1.0};
 
     u32 main_geom_stream_gp;
 
@@ -255,14 +263,38 @@ intern void teardown_editor_viewports(array<editor_viewport> *vps)
     arr_terminate(vps);
 }
 
-intern void setup_editor_input(rdev_app_ctxt *app) {//, platform_ctxt *ctxt) {
-    //app->editor.evq = &ctxt->feventq;
-    
+intern void setup_editor_input(rdev_app_ctxt *app, mem_arena *arena)
+{
+    init_keymap(&app->einput.global, "editor-global", arena);
+
+    init_keymap(&app->einput.camera_movement, "editor-cam-movement", arena);
+    // Make our camera movement keymap not care about any modifiers at all - we always move no matter what
+    app->einput.camera_movement.kmod_mask = KEYMOD_NONE;
+    app->einput.camera_movement.mbutton_mask = MBUTTON_MASK_NONE;
+
+    init_keymap_stack(&app->einput.stack, arena);
+    push_keymap(&app->einput.stack, &app->einput.global);
+    push_keymap(&app->einput.stack, &app->einput.camera_movement);
 }
 
-intern void setup_sim_input(rdev_app_ctxt *app) {
-    //app->sim.evq = &app->sim_evs;
-    
+intern void teardown_editor_input(rdev_app_ctxt *app)
+{
+    terminate_keymap_stack(&app->einput.stack);
+    terminate_keymap(&app->einput.camera_movement);
+    terminate_keymap(&app->einput.global);
+}
+
+intern void setup_sim_input(rdev_app_ctxt *app, mem_arena *arena)
+{
+    init_keymap(&app->sinput.global, "sim-global", arena);
+    init_keymap_stack(&app->sinput.stack, arena);
+    push_keymap(&app->sinput.stack, &app->sinput.global);
+}
+
+intern void teardown_sim_input(rdev_app_ctxt *app)
+{
+    terminate_keymap_stack(&app->sinput.stack);
+    terminate_keymap(&app->sinput.global);
 }
 
 intern void setup_editor_camera_controller(rdev_app_ctxt *app)
@@ -310,26 +342,20 @@ intern void setup_editor_camera_controller(rdev_app_ctxt *app)
     static const rid move_right_id = make_rid("move-right");
     static const rid move_left_id = make_rid("move-left");
     static const rid ortho_zoom_id = make_rid("ortho-zoom");
-    
-    set_input_trigger(&app->editor.stack, cam_turn_id, {cam_turn_func, app});
-    set_input_trigger(&app->editor.stack, move_forward_id, {move_forward_action, app});
-    set_input_trigger(&app->editor.stack, move_back_id, {move_back_action, app});
-    set_input_trigger(&app->editor.stack, move_right_id, {move_right_action, app});
-    set_input_trigger(&app->editor.stack, move_left_id, {move_left_action, app});
-    set_input_trigger(&app->editor.stack, ortho_zoom_id, {ortho_zoom_action, app});
 
-    arr_push_back(&app->editor.kmaps, {});
+    set_input_trigger(&app->einput.stack, cam_turn_id, {cam_turn_func, app});
+    set_input_trigger(&app->einput.stack, move_forward_id, {move_forward_action, app});
+    set_input_trigger(&app->einput.stack, move_back_id, {move_back_action, app});
+    set_input_trigger(&app->einput.stack, move_right_id, {move_right_action, app});
+    set_input_trigger(&app->einput.stack, move_left_id, {move_left_action, app});
+    set_input_trigger(&app->einput.stack, ortho_zoom_id, {ortho_zoom_action, app});
 
-    set_keymap_entry(&app->global_km, KMCODE_MMOTION, 0, MBUTTON_MASK_MIDDLE, {make_rid("cam-turn")});
-    set_keymap_entry(&app->global_km, KMCODE_MWHEEL, 0, 0, {make_rid("ortho-zoom")});
-    set_keymap_entry(&app->movement_km, KMCODE_KEY_W, 0, 0, {make_rid("move-forward"), INPUT_ACTION_PRESS | INPUT_ACTION_RELEASE});
-    set_keymap_entry(&app->movement_km, KMCODE_KEY_S, 0, 0, {make_rid("move-back"), INPUT_ACTION_PRESS | INPUT_ACTION_RELEASE});
-    set_keymap_entry(&app->movement_km, KMCODE_KEY_D, 0, 0, {make_rid("move-right"), INPUT_ACTION_PRESS | INPUT_ACTION_RELEASE});
-    set_keymap_entry(&app->movement_km, KMCODE_KEY_A, 0, 0, {make_rid("move-left"), INPUT_ACTION_PRESS | INPUT_ACTION_RELEASE});
-
-    // // Make our movement keymap not care about any modifiers at all - we always move no matter what
-    // app->movement_km.kmod_mask = KEYMOD_NONE;
-    // app->movement_km.mbutton_mask = MBUTTON_MASK_NONE;
+    set_keymap_entry(&app->einput.global, KMCODE_MMOTION, 0, MBUTTON_MASK_MIDDLE, {make_rid("cam-turn")});
+    set_keymap_entry(&app->einput.global, KMCODE_MWHEEL, 0, 0, {make_rid("ortho-zoom")});
+    set_keymap_entry(&app->einput.camera_movement, KMCODE_KEY_W, 0, 0, {make_rid("move-forward"), INPUT_ACTION_PRESS | INPUT_ACTION_RELEASE});
+    set_keymap_entry(&app->einput.camera_movement, KMCODE_KEY_S, 0, 0, {make_rid("move-back"), INPUT_ACTION_PRESS | INPUT_ACTION_RELEASE});
+    set_keymap_entry(&app->einput.camera_movement, KMCODE_KEY_D, 0, 0, {make_rid("move-right"), INPUT_ACTION_PRESS | INPUT_ACTION_RELEASE});
+    set_keymap_entry(&app->einput.camera_movement, KMCODE_KEY_A, 0, 0, {make_rid("move-left"), INPUT_ACTION_PRESS | INPUT_ACTION_RELEASE});
 }
 
 intern void create_entity_grid(sim_region *region, const geometry &cube_geom, const geometry &rect_geom, rdev_app_ctxt *app)
@@ -521,9 +547,8 @@ intern void terminate_rdev_scene(rdev_app_ctxt *app)
     teardown_editor_viewports(&app->editor_viewports);
     terminate_render_draw_funcs(&app->rjob_cbs);
 
-    // terminate_keymap(&app->global_km);
-    // terminate_keymap(&app->movement_km);
-    // terminate_keymap_stack(&app->stack);
+    teardown_sim_input(app);
+    teardown_editor_input(app);
 
     remove_transform_tbl(&app->rgn.cdb);
     remove_camera_tbl(&app->rgn.cdb);
@@ -564,15 +589,12 @@ intern b8 init_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
     // Create basic grid scene
     create_entity_grid(&app->rgn, *cube, *rect, app);
 
-    // Create input map
-    // init_keymap_stack(&app->stack, &ctxt->arenas.free_list);
-    // init_keymap(&app->movement_km, "movement", &ctxt->arenas.free_list);
-    // init_keymap(&app->global_km, "global", &ctxt->arenas.free_list);
-    // push_keymap(&app->stack, &app->movement_km);
-    // push_keymap(&app->stack, &app->global_km);
+    // Setup input maps
+    setup_editor_input(app, &ctxt->arenas.free_list);
+    setup_sim_input(app, &ctxt->arenas.free_list);
 
-    // Create and setup input for camera
-    //setup_editor_camera_controller(ctxt, app);
+    // Setup editor camera controller
+    setup_editor_camera_controller(app);
 
     // Default draw functions
     init_render_draw_funcs(&app->rjob_cbs, &ctxt->arenas.free_list);
@@ -648,7 +670,7 @@ intern void build_imgui_displays()
 }
 #endif
 
-intern void update_editor_cam(rdev_app_ctxt *app, double dt)
+intern void update_editor_cam(rdev_app_ctxt *app, double dt, f32 aspect)
 {
     auto cam = &app->editor_viewports[app->main_editor_vp].cam;
     cam->rot = math::orientation(vec4{{0, 0, 1}, app->cc.yaw}) * math::orientation(vec4{{1, 0, 0}, app->cc.pitch});
@@ -657,6 +679,7 @@ intern void update_editor_cam(rdev_app_ctxt *app, double dt)
         vec3 forward_or_up = cam->proj.ptype == CAMERA_PROJ_TYPE_ORTHO ? math::up_vec(cam->rot) : math::target_vec(cam->rot);
         cam->pos += (right * app->movement.x + forward_or_up * app->movement.y) * dt * 10;
     }
+    cam->proj.aspect = aspect;
 }
 
 intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
@@ -664,15 +687,27 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
     auto tf_tbl = get_transform_tbl(&app->rgn.cdb);
     auto cam_tbl = get_camera_tbl(&app->rgn.cdb);
     auto sm_tbl = get_static_mesh_tbl(&app->rgn.cdb);
-
+    bool paused = app->sim_time_scale < MIN_TIME_SCALE;
     auto mats = get_material_pool(&app->cg);
     begin_platform_frame(ctxt);
 
-    // Create a set of events for the sim to process
+    // Map the frame events for any platform input controls
+    map_input_frame(&app->einput.stack, ctxt->feventq.input_events.data, ctxt->feventq.input_events.size);
+
+    // Add platform events to the sim queue - we may eventually pull events out of this (filter them somehow)
+    if (!paused) {
+        arr_append(&app->sinput.input_events, &ctxt->feventq.input_events);
+    }
+    else {
+        hmap_clear(&app->sinput.stack.cur_pressed);
+    }
+
+    // Real time one sim step spans
+    s64 real_step_ns = paused ? 0 : (s64)(FIXED_STEP_NS / app->sim_time_scale);
 
     // Get the minimum between actual dt since last frame, and a maximum frame catchup amount to prevent spinning of
     // death
-    s64 frame_dt_ns = math::min(ctxt->sw.dt_ns, MAX_CATCHUP_NS);
+    s64 frame_dt_ns = paused ? 0 : math::min(ctxt->sw.dt_ns, MAX_CATCHUP_FRAMES * real_step_ns);
     app->accum_ns += frame_dt_ns;
 
     // Advance the step anchor by any skipped amount..
@@ -684,12 +719,15 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
     build_imgui_displays();
 #endif
 
-    // Input events are cleared in here rather than after the loop on purpose - if no fixed step runs this frame the
-    // events stay queued for the next one instead of getting dropped. After the first step the queue is empty, so the
-    // map calls in any catchup steps are no-ops.
     bool sim_at_least_one_frame = false;
-    while (app->accum_ns >= FIXED_STEP_NS) {
-        map_input_frame(&app->sim.stack, &ctxt->feventq);
+    while (!paused && app->accum_ns >= real_step_ns) {
+        u32 size = map_input_frame(&app->sinput.stack,
+                                   app->step_anchor_ns + real_step_ns,
+                                   app->sinput.input_events.data,
+                                   app->sinput.input_events.data,
+                                   app->sinput.input_events.size);
+        app->sinput.input_events.size = size;
+
         simulate(ctxt, app, FIXED_DT);
 
         update_world_transforms(tf_tbl);
@@ -698,12 +736,11 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
 
         process_default_asset_updates(&app->cg);
 
-        app->accum_ns -= FIXED_STEP_NS;
-        app->step_anchor_ns += FIXED_STEP_NS;
+        app->accum_ns -= real_step_ns;
+        app->step_anchor_ns += real_step_ns;
         ++app->step_count;
         app->rgn.cdb.cur_step = app->step_count;
         sim_at_least_one_frame = true;
-        clear_input_events(ctxt);
     }
 
     // If we have at least one step simulated, submit the latest simulated step. I say the latest because if we
@@ -723,6 +760,7 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
         build_sim_snapshot_params ssp{
             .step = app->step_count - 1,
             .step_anchor_ns = app->step_anchor_ns,
+            .real_step_ns = real_step_ns,
             .sr = &app->rgn,
             .cg = &app->cg,
             .rjob_cbs = &app->rjob_cbs,
@@ -736,7 +774,8 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
         submit_sim_step(&app->rt);
     }
 
-    update_editor_cam(app, NSEC_TO_SEC(frame_dt_ns));
+    auto win_pixel_sz = get_window_pixel_size(ctxt->win_hndl);
+    if (win_pixel_sz.h > 0) update_editor_cam(app, NSEC_TO_SEC(frame_dt_ns), (f32)win_pixel_sz.w / (f32)win_pixel_sz.h);
 
     // Submit platform frame every iteration no matter what
     platform_snapshot *pf_ss = get_platform_write_slot(&app->rt);
@@ -744,7 +783,7 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
         .frame = ctxt->finished_frames, // finished frames is also the frame index because we increment in end_platform_frame
         .dt = ctxt->sw.dt,
         .elapsed = ctxt->sw.elapsed,
-        .window_pixel_size = get_window_pixel_size(ctxt->win_hndl),
+        .window_pixel_size = win_pixel_sz,
         .rjob_cbs = &app->rjob_cbs,
         .vps{
             .items = app->editor_viewports.data,
@@ -765,10 +804,8 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
     }
 #endif
 
-    // Window events live for the whole outer frame - the render thread reads them through the submit above
-    clear_window_events(ctxt);
     s64 refresh = ctxt->refresh_interval ? ctxt->refresh_interval : REFRESH_60HZ;
-    s64 max_frame_ns = CURRENT_THREAD_MODE == RENDER_THREAD_MODE_INLINE ? 0 : math::min(FIXED_STEP_NS - app->accum_ns, refresh);
+    s64 max_frame_ns = CURRENT_THREAD_MODE == RENDER_THREAD_MODE_INLINE ? 0 : math::min(real_step_ns - app->accum_ns, refresh);
     end_platform_frame(ctxt, max_frame_ns);
     return res;
 }
@@ -783,8 +820,8 @@ intern void terminate_rdev(platform_ctxt *ctxt, rdev_app_ctxt *app)
 
 int main(int argc, char **argv)
 {
-    static rdev_app_ctxt app{};
-    static platform_ctxt ctxt{};
+    rdev_app_ctxt app{};
+    platform_ctxt ctxt{};
 
     platform_init_info pf_config{argc, argv};
     pf_config.flags = PLATFORM_INIT_FLAG_AUDIO | PLATFORM_INIT_FLAG_WINDOW;

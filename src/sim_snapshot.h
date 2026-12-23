@@ -68,6 +68,7 @@ struct sim_snapshot
     mem_arena arena;
     u32 step;
     s64 step_anchor_ns;
+    s64 real_step_ns;
 
     // Allocated on the snapshot arena (frame ssbo user_data_sz bytes) and filled by the frame ssbo capture_user_data_func on the sim
     // thread. Passed to the frame ssbo fill_block_func on the render thread. Null if user_data_sz is 0.

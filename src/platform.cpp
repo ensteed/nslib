@@ -536,15 +536,20 @@ const char *event_type_to_string(platform_window_event_type type)
     }
 }
 
-void clear_input_events(platform_ctxt *pf)
+void clear_input_event_queue(platform_ctxt *pf)
 {
     arr_clear(&pf->feventq.input_events);
 }
 
-void clear_window_events(platform_ctxt *pf)
+void clear_window_event_queue(platform_ctxt *pf)
 {
     arr_clear(&pf->feventq.window_events);
-    pf->feventq.window_pixel_change = false;
+}
+
+void clear_event_queues(platform_ctxt *pf)
+{
+    clear_input_event_queue(pf);
+    clear_window_event_queue(pf);
 }
 
 intern s64 get_sdl_timestamp_conversion_factor(platform_ctxt *pf)
@@ -597,81 +602,76 @@ void poll_platform_events(platform_ctxt *pf)
             pf->running = false;
             break;
         case SDL_EVENT_KEY_DOWN:
-            handle_sdl_key_event(pf, &iev, event.key);
+            handle_sdl_key_event(pf, &iev, event.key, ts_conversion_factor);
             break;
         case SDL_EVENT_KEY_UP:
-            handle_sdl_key_event(pf, &iev, event.key);
+            handle_sdl_key_event(pf, &iev, event.key, ts_conversion_factor);
             break;
         case SDL_EVENT_MOUSE_BUTTON_UP:
-            handle_sdl_mbutton_event(pf, &iev, event.button);
+            handle_sdl_mbutton_event(pf, &iev, event.button, ts_conversion_factor);
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
-            handle_sdl_mbutton_event(pf, &iev, event.button);
+            handle_sdl_mbutton_event(pf, &iev, event.button, ts_conversion_factor);
             break;
         case SDL_EVENT_MOUSE_MOTION:
-            handle_sdl_mmotion_event(pf, &iev, event.motion);
+            handle_sdl_mmotion_event(pf, &iev, event.motion, ts_conversion_factor);
             break;
         case SDL_EVENT_MOUSE_WHEEL:
-            handle_sdl_mwheel_event(pf, &iev, event.wheel);
+            handle_sdl_mwheel_event(pf, &iev, event.wheel, ts_conversion_factor);
             break;
         case SDL_EVENT_WINDOW_RESIZED:
-            pf->feventq.window_pixel_change = true;
-            handle_sdl_window_geom_with_prev(pf, &wev, prev_win_sz_screen_coords, EVENT_TYPE_WINDOW_RESIZE, event.window);
+            handle_sdl_window_geom_with_prev(
+                pf, &wev, prev_win_sz_screen_coords, EVENT_TYPE_WINDOW_RESIZE, event.window, ts_conversion_factor);
             break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-            pf->feventq.window_pixel_change = true;
-            handle_sdl_window_geom_with_prev(pf, &wev, prev_win_sz_pixels, EVENT_TYPE_WINDOW_PIXEL_SIZE_CHANGE, event.window);
+            handle_sdl_window_geom_with_prev(
+                pf, &wev, prev_win_sz_pixels, EVENT_TYPE_WINDOW_PIXEL_SIZE_CHANGE, event.window, ts_conversion_factor);
             break;
         case SDL_EVENT_WINDOW_MOVED:
-            handle_sdl_window_geom_with_prev(pf, &wev, prev_win_pos, EVENT_TYPE_WINDOW_MOVE, event.window);
+            handle_sdl_window_geom_with_prev(pf, &wev, prev_win_pos, EVENT_TYPE_WINDOW_MOVE, event.window, ts_conversion_factor);
             break;
         case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
             pf->refresh_interval = get_window_refresh_interval_ns(pf->win_hndl);
-            handle_sdl_window_event(pf, &wev, 1, EVENT_TYPE_WINDOW_DISPLAY_CHANGED, event.window);
+            handle_sdl_window_event(pf, &wev, 1, EVENT_TYPE_WINDOW_DISPLAY_CHANGED, event.window, ts_conversion_factor);
             break;
         case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
             pf->refresh_interval = get_window_refresh_interval_ns(pf->win_hndl);
             break;
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
-            handle_sdl_window_event(pf, &wev, 1, EVENT_TYPE_WINDOW_FOCUS, event.window);
+            handle_sdl_window_event(pf, &wev, 1, EVENT_TYPE_WINDOW_FOCUS, event.window, ts_conversion_factor);
             break;
         case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
-            handle_sdl_window_event(pf, &wev, 1, EVENT_TYPE_WINDOW_DISPLAY_SCALE_CHANGED, event.window);
+            handle_sdl_window_event(pf, &wev, 1, EVENT_TYPE_WINDOW_DISPLAY_SCALE_CHANGED, event.window, ts_conversion_factor);
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
-            handle_sdl_window_event(pf, &wev, 0, EVENT_TYPE_WINDOW_FOCUS, event.window);
+            handle_sdl_window_event(pf, &wev, 0, EVENT_TYPE_WINDOW_FOCUS, event.window, ts_conversion_factor);
             break;
         case SDL_EVENT_WINDOW_MOUSE_ENTER:
-            handle_sdl_window_event(pf, &wev, 1, EVENT_TYPE_WINDOW_MOUSE_ENTER, event.window);
+            handle_sdl_window_event(pf, &wev, 1, EVENT_TYPE_WINDOW_MOUSE_ENTER, event.window, ts_conversion_factor);
             break;
         case SDL_EVENT_WINDOW_MOUSE_LEAVE:
-            handle_sdl_window_event(pf, &wev, 0, EVENT_TYPE_WINDOW_MOUSE_ENTER, event.window);
+            handle_sdl_window_event(pf, &wev, 0, EVENT_TYPE_WINDOW_MOUSE_ENTER, event.window, ts_conversion_factor);
             break;
         case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
-            pf->feventq.window_pixel_change = true;
-            handle_sdl_window_event(pf, &wev, 1, EVENT_TYPE_WINDOW_FULLSCREEN, event.window);
+            handle_sdl_window_event(pf, &wev, 1, EVENT_TYPE_WINDOW_FULLSCREEN, event.window, ts_conversion_factor);
             break;
         case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
-            pf->feventq.window_pixel_change = true;
-            handle_sdl_window_event(pf, &wev, 0, EVENT_TYPE_WINDOW_FULLSCREEN, event.window);
+            handle_sdl_window_event(pf, &wev, 0, EVENT_TYPE_WINDOW_FULLSCREEN, event.window, ts_conversion_factor);
             break;
         case SDL_EVENT_WINDOW_MINIMIZED:
-            pf->feventq.window_pixel_change = true;
-            handle_sdl_window_event(pf, &wev, -1, EVENT_TYPE_WINDOW_VIEWSTATE, event.window);
+            handle_sdl_window_event(pf, &wev, -1, EVENT_TYPE_WINDOW_VIEWSTATE, event.window, ts_conversion_factor);
             break;
         case SDL_EVENT_WINDOW_MAXIMIZED:
-            pf->feventq.window_pixel_change = true;
-            handle_sdl_window_event(pf, &wev, 1, EVENT_TYPE_WINDOW_VIEWSTATE, event.window);
+            handle_sdl_window_event(pf, &wev, 1, EVENT_TYPE_WINDOW_VIEWSTATE, event.window, ts_conversion_factor);
             break;
         case SDL_EVENT_WINDOW_RESTORED:
-            pf->feventq.window_pixel_change = true;
-            handle_sdl_window_event(pf, &wev, 0, EVENT_TYPE_WINDOW_VIEWSTATE, event.window);
+            handle_sdl_window_event(pf, &wev, 0, EVENT_TYPE_WINDOW_VIEWSTATE, event.window, ts_conversion_factor);
             break;
         case SDL_EVENT_WINDOW_SHOWN:
-            handle_sdl_window_event(pf, &wev, 1, EVENT_TYPE_WINDOW_VISIBILITY, event.window);
+            handle_sdl_window_event(pf, &wev, 1, EVENT_TYPE_WINDOW_VISIBILITY, event.window, ts_conversion_factor);
             break;
         case SDL_EVENT_WINDOW_HIDDEN:
-            handle_sdl_window_event(pf, &wev, 0, EVENT_TYPE_WINDOW_VISIBILITY, event.window);
+            handle_sdl_window_event(pf, &wev, 0, EVENT_TYPE_WINDOW_VISIBILITY, event.window, ts_conversion_factor);
             break;
         default:
             // do nothing yet
@@ -739,12 +739,6 @@ vec2 get_mouse_pos()
     return ret;
 }
 
-bool window_resized_this_frame(void *win_hndl)
-{
-    platform_ctxt *pf = platform_window_ptr(win_hndl);
-    return pf->feventq.window_pixel_change;
-}
-
 void begin_platform_frame(platform_ctxt *ctxt)
 {
     lap_stopwatch(&ctxt->sw);
@@ -760,6 +754,7 @@ void begin_platform_frame(platform_ctxt *ctxt)
 
 void end_platform_frame(platform_ctxt *ctxt, s64 max_frame_ns)
 {
+    clear_event_queues(ctxt);
     s64 remaining = max_frame_ns - stopwatch_lap_ns(&ctxt->sw);
     if (remaining > 0) {
         if (ctxt->win_hndl) {

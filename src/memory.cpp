@@ -395,6 +395,8 @@ void *mem_alloc(sizet bytes, mem_arena *arena, sizet alignment)
     if (bytes == 0) {
         return nullptr;
     }
+    // A null start means the arena was never initialized or has already been terminated
+    asrt(arena->start && "Alloc from arena that is not initialized or already terminated");
     if (alignment < DEFAULT_MIN_ALIGNMENT) {
         alignment = DEFAULT_MIN_ALIGNMENT;
     }
@@ -491,6 +493,9 @@ void mem_free(void *ptr, mem_arena *arena)
 {
     asrt(arena);
     if (ptr) {
+        // terminate_arena nulls start - getting here means something that still owned memory (likely a container
+        // destructor) outlived its arena
+        asrt(arena->start && "Free to arena that is already terminated");
         switch (arena->alloc_type) {
         case (mem_alloc_type::FREE_LIST):
             mem_free_list_free(arena, ptr);
@@ -681,6 +686,7 @@ void terminate_arena(mem_arena *arena)
     }
     if (arena->used != 0 && arena->alloc_type == mem_alloc_type::FREE_LIST) {
         dump_free_list_leaks(arena);
+        asrt_break("Free list arena terminated with live allocations - see the leak dump above");
     }
     reset_arena(arena);
     if (arena->upstream_allocator) {

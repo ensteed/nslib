@@ -264,14 +264,36 @@ void map_input_event(input_keymap_stack *stack, const platform_input_event *raw)
     }
 }
 
-void map_input_frame(input_keymap_stack *stack, const platform_frame_event_queue *frame)
+void map_input_frame(input_keymap_stack *stack, const platform_input_event *input_events, u32 count)
 {
-    asrt(frame);
     asrt(stack);
-    asrt(frame->input_events.size <= frame->input_events.capacity);
-    for (sizet i = 0; i < frame->input_events.size; ++i) {
-        map_input_event(stack, &frame->input_events[i]);
+    asrt(input_events);
+    for (u32 i = 0; i < count; ++i) {
+        map_input_event(stack, input_events + i);
     }
+}
+
+u32 map_input_frame(input_keymap_stack *stack,
+                    s64 timestamp_cutoff,
+                    platform_input_event *unprocessed,
+                    const platform_input_event *input_events,
+                    u32 count)
+{
+    asrt(stack);
+    asrt(unprocessed);
+    asrt(input_events);
+    u32 dest_i{};
+    for (u32 src_i = 0; src_i < count; ++src_i) {
+        auto src_ev = input_events + src_i;
+        if (src_ev->timestamp <= timestamp_cutoff) {
+            map_input_event(stack, src_ev);
+        }
+        else {
+            *(unprocessed + dest_i) = *src_ev;
+            ++dest_i;
+        }
+    }
+    return dest_i;
 }
 
 bool add_input_trigger(input_keymap_stack *stack, const rid &trigger_id, const input_trigger_cb &cb)

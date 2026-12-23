@@ -193,18 +193,8 @@ void arr_copy(Arr1 *dest, const Arr2 *source)
     arr_copy(dest, source->data, source->size);
 }
 
-template<typename T, sizet N>
-void arr_copy(static_array<T, N> *dest, const T *src, sizet src_size)
-{
-    asrt(src_size <= N);
-    dest->size = src_size;
-    for (sizet i = 0; i < dest->size; ++i) {
-        (*dest)[i] = src[i];
-    }
-}
-
-template<typename T>
-void arr_copy(array<T> *dest, const T *src, sizet src_size)
+template<typename Arr>
+void arr_copy(Arr *dest, const typename Arr::value_type *src, sizet src_size)
 {
     arr_resize(dest, src_size);
     for (sizet i = 0; i < dest->size; ++i) {
@@ -212,8 +202,8 @@ void arr_copy(array<T> *dest, const T *src, sizet src_size)
     }
 }
 
-template<typename T>
-void arr_append(array<T> *arr, const T *src, sizet src_size)
+template<typename Arr>
+void arr_append(Arr *arr, const typename Arr::value_type *src, sizet src_size)
 {
     sizet offset = arr->size;
     arr_resize(arr, offset + src_size);
@@ -224,6 +214,12 @@ void arr_append(array<T> *arr, const T *src, sizet src_size)
 
 template<typename T>
 void arr_append(array<T> *arr, const array<T> *source)
+{
+    arr_append(arr, source->data, source->size);
+}
+
+template<typename T, sizet N>
+void arr_append(static_array<T, N> *arr, const static_array<T, N> *source)
 {
     arr_append(arr, source->data, source->size);
 }

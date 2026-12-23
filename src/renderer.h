@@ -240,7 +240,7 @@ struct rmaterial_texture_info
     rmaterial_texture_source_type src_type;
     union
     {
-        rtexture_handle asset_rhndl;
+        rtexture_handle asset_rhndl{};
         rtexture_target_handle target_rhndl;
     };
 };

@@ -88,7 +88,7 @@ void input_keymaps_terminate(input_keymap_app *app)
 void input_keymaps_run_frame(platform_ctxt *ctxt, input_keymap_app *app)
 {
     begin_platform_frame(ctxt);
-    map_input_frame(&app->stack, &ctxt->feventq);
+    map_input_frame(&app->stack, ctxt->feventq.input_events.data, ctxt->feventq.input_events.size);
     end_platform_frame(ctxt, 0);
 }
 

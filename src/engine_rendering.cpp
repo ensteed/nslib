@@ -728,6 +728,7 @@ void build_snapshot(sim_snapshot *ss, const build_sim_snapshot_params &ssp)
 
     ss->step = ssp.step;
     ss->step_anchor_ns = ssp.step_anchor_ns;
+    ss->real_step_ns = ssp.real_step_ns;
 
     // Viewports
     ss->scene_vp_count = ssp.vps.count;

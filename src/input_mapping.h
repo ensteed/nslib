@@ -118,7 +118,17 @@ bool remove_keymap_entry(input_keymap *km, u32 id);
 void map_input_event(input_keymap_stack *stack, const platform_input_event *raw);
 
 // Map the frame platform events to input_keymap_entries
-void map_input_frame(input_keymap_stack *stack, const platform_frame_event_queue *frame);
+void map_input_frame(input_keymap_stack *stack, const platform_input_event *input_events, u32 count);
+
+// Map only the events in input_events with a timestamp at or before timestamp_cutoff. Events after the cutoff are not
+// mapped - they are copied, in order, to unprocessed so they can be mapped on a later call (ie the next fixed step).
+// Returns the number of events written to unprocessed, which must have room for count events. It is fine for
+// unprocessed and input_events to be the same buffer - the unprocessed events are then compacted to the front.
+u32 map_input_frame(input_keymap_stack *stack,
+                    s64 timestamp_cutoff,
+                    platform_input_event *unprocessed,
+                    const platform_input_event *input_events,
+                    u32 count);
 
 // Push km to the top of the keymap stack - top is highest priority in input_map_event
 // Returns null if fails

@@ -102,6 +102,7 @@ struct build_sim_snapshot_params
 {
     u32 step;
     s64 step_anchor_ns;
+    s64 real_step_ns;
     const sim_region *sr;
     const asset_cache *cg;
     const render_job_cb_hmap *rjob_cbs;
