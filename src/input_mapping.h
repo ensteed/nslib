@@ -74,6 +74,8 @@ struct input_keymap
 
 struct input_pressed_entry
 {
+    u8 keymap_idx;
+    u32 km_entry_key;
     rid trigger_id;
 };
 
@@ -119,6 +121,9 @@ void map_input_event(input_keymap_stack *stack, const platform_input_event *raw)
 
 // Map the frame platform events to input_keymap_entries
 void map_input_frame(input_keymap_stack *stack, const platform_input_event *input_events, u32 count);
+
+// This will trigger all pressed actions and clear the list
+void flush_pressed(input_keymap_stack *stack);
 
 // Map only the events in input_events with a timestamp at or before timestamp_cutoff. Events after the cutoff are not
 // mapped - they are copied, in order, to unprocessed so they can be mapped on a later call (ie the next fixed step).

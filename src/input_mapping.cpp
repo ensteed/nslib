@@ -245,7 +245,12 @@ void map_input_event(input_keymap_stack *stack, const platform_input_event *raw)
                 if (key_or_mbtn) {
                     if (t.ev->key.action == INPUT_ACTION_PRESS && test_flags(kentry->action_mask, INPUT_ACTION_RELEASE)) {
                         auto cur_press_item = hmap_find_or_insert(&stack->cur_pressed, t.ev->kmcode);
-                        arr_push_back(&cur_press_item->val, {.trigger_id = t.trigger_id});
+                        arr_push_back(&cur_press_item->val,
+                                      {
+                                          .keymap_idx = u8(i - 1),
+                                          .km_entry_key = id,
+                                          .trigger_id = t.trigger_id,
+                                      });
                     }
                     call_func = test_flags(kentry->action_mask, t.ev->key.action);
                 }
@@ -294,6 +299,37 @@ u32 map_input_frame(input_keymap_stack *stack,
         }
     }
     return dest_i;
+}
+
+void flush_pressed(input_keymap_stack *stack)
+{
+    for (auto pressed_iter = hmap_begin(&stack->cur_pressed); pressed_iter; pressed_iter = hmap_next(&stack->cur_pressed, pressed_iter)) {
+        for (u32 bind = 0; bind < pressed_iter->val.size; ++bind) {
+            auto tval = &pressed_iter->val[bind];
+            if (tval->keymap_idx >= stack->kmaps.size) continue;
+
+            platform_input_event pfe{};
+            pfe.key.action = INPUT_ACTION_RELEASE;
+            pfe.kmcode = get_kmcode_from_keymap_id(tval->km_entry_key);
+
+            bool is_mbutton = pfe.kmcode >= KMCODE_MBUTTON_LEFT && pfe.kmcode <= KMCODE_MBUTTON_X2;
+            pfe.type = is_mbutton ? EVENT_TYPE_INPUT_MBUTTON : EVENT_TYPE_INPUT_KEY;
+
+            input_trigger t{
+                .trigger_id = tval->trigger_id,
+                .ev = &pfe,
+            };
+
+            auto cb_func = hmap_find(&stack->trigger_funcs, tval->trigger_id);
+            if (cb_func && cb_func->val.func) {
+                cb_func->val.func(t, cb_func->val.user);
+            }
+            else {
+                wlog("No trigger func found for %s", ls(t.trigger_id));
+            }
+        }
+        arr_clear(&pressed_iter->val);
+    }
 }
 
 bool add_input_trigger(input_keymap_stack *stack, const rid &trigger_id, const input_trigger_cb &cb)

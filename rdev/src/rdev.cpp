@@ -682,6 +682,17 @@ intern void update_editor_cam(rdev_app_ctxt *app, double dt, f32 aspect)
     cam->proj.aspect = aspect;
 }
 
+intern void process_input_for_sim(platform_ctxt *ctxt, rdev_app_ctxt *app, bool paused)
+{
+    if (!paused) {
+        arr_append(&app->sinput.input_events, &ctxt->feventq.input_events);
+    }
+    else {
+        flush_pressed(&app->sinput.stack);
+        app->sinput.input_events.size = 0;
+    }
+}
+
 intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
 {
     auto tf_tbl = get_transform_tbl(&app->rgn.cdb);
@@ -695,12 +706,7 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
     map_input_frame(&app->einput.stack, ctxt->feventq.input_events.data, ctxt->feventq.input_events.size);
 
     // Add platform events to the sim queue - we may eventually pull events out of this (filter them somehow)
-    if (!paused) {
-        arr_append(&app->sinput.input_events, &ctxt->feventq.input_events);
-    }
-    else {
-        hmap_clear(&app->sinput.stack.cur_pressed);
-    }
+    process_input_for_sim(ctxt, app, paused);
 
     // Real time one sim step spans
     s64 real_step_ns = paused ? 0 : (s64)(FIXED_STEP_NS / app->sim_time_scale);
@@ -805,7 +811,8 @@ intern bool run_frame(platform_ctxt *ctxt, rdev_app_ctxt *app)
 #endif
 
     s64 refresh = ctxt->refresh_interval ? ctxt->refresh_interval : REFRESH_60HZ;
-    s64 max_frame_ns = CURRENT_THREAD_MODE == RENDER_THREAD_MODE_INLINE ? 0 : math::min(real_step_ns - app->accum_ns, refresh);
+    s64 max_frame_ns =
+        CURRENT_THREAD_MODE == RENDER_THREAD_MODE_INLINE ? 0 : (paused ? refresh : math::min(real_step_ns - app->accum_ns, refresh));
     end_platform_frame(ctxt, max_frame_ns);
     return res;
 }
